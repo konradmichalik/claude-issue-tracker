@@ -73,6 +73,14 @@ On confirmation:
 - `tracker` is `jira` or `redmine`: `<KEY>-<Slug>` (slug from title, kebab-case, no type prefix)
 - `tracker` is `github` or `none`: `<type>/<slug>`, where `type` comes from the issue's own label (`bug`→`fix`, `enhancement`→`feat`) or is asked for
 
+For `jira` or `redmine`, check `git branch --show-current` first: when a branch already exists it must start with `<KEY>-` exactly as the tracker spells it, case-sensitive. Workspace tools create it from the ticket title in lowercase (`proj-312-...`), and a tracker integration may not link that spelling. Do not adopt such a branch silently. Rename it before anything is pushed, through a temporary name, because on a case-insensitive filesystem a rename that only changes the case fails with "already exists":
+
+```bash
+git branch -m <old> tmp-rename && git branch -m tmp-rename <KEY>-<Slug>
+```
+
+If the branch is already pushed, stop and tell the user instead of renaming, since the remote branch and any open PR/MR depend on the name.
+
 Set `status: in-progress` and `branch: <name>` (`${CLAUDE_PLUGIN_ROOT}/bin/i set "<ref>" branch=<name>` — status can be set the same way).
 
 ### 10. Move a Jira ticket to „In Arbeit"
