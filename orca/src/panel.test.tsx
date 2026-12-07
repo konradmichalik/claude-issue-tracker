@@ -293,3 +293,39 @@ test('a tracker status that differs from the document gets its own row, an equal
   assert.deepEqual(await rowsOf('README überarbeiten'), [])
   await view.unmount()
 })
+
+test('a row without agent state shows its status as icon, each section count takes its column tone', async () => {
+  const { view } = await mountBoard()
+  const iconOf = (title: string) => view.find({ type: 'ListItem', label: title })?.props.icon
+  assert.equal(iconOf('Import aus dem Altsystem'), 'lightbulb')
+  assert.equal(iconOf('Cache-Schicht vereinfachen'), 'hammer')
+  assert.equal(iconOf('README überarbeiten'), 'flag')
+  assert.equal(iconOf('Footer-Links korrigieren'), 'check')
+  assert.equal(iconOf('PHP 8.4 Kompatibilität'), 'agent', 'the agent state wins over the status')
+  const toneOf = (label: string) => {
+    const heading = view.find({ type: 'Heading', text: new RegExp(`^${label}`) })
+    return view.findAll({ type: 'Badge' }).find(b => heading && b.path.startsWith(`${heading.path}/`))?.props.tone
+  }
+  assert.deepEqual(['Analyse', 'In Arbeit', 'Im Review', 'Erledigt'].map(toneOf), ['neutral', 'neutral', 'neutral', 'success'])
+  await view.unmount()
+})
+
+test('the details draw the next step as an accent callout and the actions with icons', async () => {
+  const { view } = await mountBoard()
+  await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
+  const next = view.find({ type: 'Callout', label: 'Weiter' })
+  assert.equal(next?.props.tone, 'accent')
+  assert.ok(view.find({ text: 'Rector-Lauf auswerten' }))
+  assert.deepEqual(['Workspace', 'Dokument', 'Ticket'].map(text => view.find({ type: 'Button', text })?.props.icon), ['folder', 'file-text', 'open-external'])
+  await view.unmount()
+})
+
+test('complete requirements count in green, open ones stay neutral', async () => {
+  const { view } = await mountBoard()
+  await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
+  assert.equal(view.find({ type: 'Badge', text: '1 von 4' })?.props.tone, 'neutral')
+  await view.press({ type: 'Button', text: 'Zurück zur Liste' })
+  await view.press({ type: 'ListItem', label: 'Sitemap ohne Archivseiten' })
+  assert.equal(view.find({ type: 'Badge', text: '4 von 4' })?.props.tone, 'success')
+  await view.unmount()
+})

@@ -1,4 +1,4 @@
-import { atom, host, plugin, set } from 'orca'
+import { atom, host, plugin, set, type IconName, type Tone } from 'orca'
 import type { Board, Issue, Live, Status } from './board'
 import type { BoardAction } from './protocol'
 
@@ -8,11 +8,13 @@ export const ALL_PROJECTS = 'all'
 export const ALL_STATUSES = 'all'
 const DAY = 24 * 60 * 60 * 1000
 
-export const COLUMNS: { status: Status; label: string }[] = [
-  { status: 'analysis', label: 'Analyse' },
-  { status: 'in-progress', label: 'In Arbeit' },
-  { status: 'in-review', label: 'Im Review' },
-  { status: 'done', label: 'Erledigt' }
+// Icon and tone are cues; the status is always written out next to them. Accent renders as a solid
+// pill and warning means "wartet auf dich", so the open columns stay neutral.
+export const COLUMNS: { status: Status; label: string; icon: IconName; tone: Tone }[] = [
+  { status: 'analysis', label: 'Analyse', icon: 'lightbulb', tone: 'neutral' },
+  { status: 'in-progress', label: 'In Arbeit', icon: 'hammer', tone: 'neutral' },
+  { status: 'in-review', label: 'Im Review', icon: 'flag', tone: 'neutral' },
+  { status: 'done', label: 'Erledigt', icon: 'check', tone: 'success' }
 ]
 
 // One signal per ticket, and only for the agent's live state, the way Orca's own workspace cards show it.

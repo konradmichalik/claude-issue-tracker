@@ -72,7 +72,7 @@ function StatusList({ visible, showProject }: { visible: Issue[]; showProject: b
       {COLUMNS.map(c => (
         <StatusSection
           key={c.status}
-          label={c.label}
+          column={c}
           showProject={showProject}
           issues={visible.filter(i => i.status === c.status).sort(byUrgency)}
         />

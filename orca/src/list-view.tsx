@@ -1,6 +1,6 @@
 import { Badge, Heading, List, ListItem, Stack, set } from 'orca'
 import type { Issue } from './board'
-import { LIVE, ageText, isLocal, issueId, progressText, selectedKey } from './model'
+import { COLUMNS, LIVE, ageText, isLocal, issueId, progressText, selectedKey } from './model'
 
 // State comes first because the row icon alone would carry it by shape only, age second because a
 // narrow sidebar truncates the end of the line.
@@ -17,16 +17,16 @@ function description(issue: Issue, showProject: boolean): string {
   ].filter(Boolean).join(' · ')
 }
 
-export function StatusSection({ label, issues, showProject }: { label: string; issues: Issue[]; showProject: boolean }) {
+export function StatusSection({ column, issues, showProject }: { column: (typeof COLUMNS)[number]; issues: Issue[]; showProject: boolean }) {
   if (issues.length === 0) return null
   return (
     <Stack gap="xs">
-      <Heading level={3}>{label} <Badge>{String(issues.length)}</Badge></Heading>
-      <List label={label}>
+      <Heading level={3}>{column.label} <Badge tone={column.tone}>{String(issues.length)}</Badge></Heading>
+      <List label={column.label}>
         {issues.map(issue => (
           <ListItem
             key={issueId(issue)}
-            icon={issue.live ? LIVE[issue.live].icon : 'file-text'}
+            icon={issue.live ? LIVE[issue.live].icon : column.icon}
             title={issue.title}
             description={description(issue, showProject)}
             onPress={() => set(selectedKey, issueId(issue))}

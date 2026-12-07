@@ -26,7 +26,7 @@ function Requirements({ issue }: { issue: Issue }) {
   const bullets = (items: Issue['requirements']) => items.map(r => `- ${withoutSource(r.text)}`).join('\n')
   return (
     <Stack gap="xs">
-      <Heading level={3}>Anforderungen <Badge>{progressText(issue.progress) ?? ''}</Badge></Heading>
+      <Heading level={3}>Anforderungen <Badge tone={open.length === 0 ? 'success' : 'neutral'}>{progressText(issue.progress) ?? ''}</Badge></Heading>
       {open.length > 0 && <Markdown content={bullets(open)} />}
       {done.length > 0 && (
         <Collapsible title={`Erledigt (${done.length})`}>
@@ -80,13 +80,13 @@ function Actions({ issue }: { issue: Issue }) {
   return (
     <Row gap="sm" wrap>
       {issue.workspaceId && (
-        <Button variant="solid" size="sm" tooltip="Workspace in Orca öffnen" onPress={run({ kind: 'open-workspace', workspaceId: issue.workspaceId })}>Workspace</Button>
+        <Button variant="solid" size="xs" icon="folder" tooltip="Workspace in Orca öffnen" onPress={run({ kind: 'open-workspace', workspaceId: issue.workspaceId })}>Workspace</Button>
       )}
       {issue.documentWorkspaceId && issue.documentPath && (
-        <Button variant="outline" size="sm" tooltip="Issue-Dokument im Editor öffnen" onPress={run({ kind: 'open-document', workspaceId: issue.documentWorkspaceId, path: issue.documentPath })}>Dokument</Button>
+        <Button variant="outline" size="xs" icon="file-text" tooltip="Issue-Dokument im Editor öffnen" onPress={run({ kind: 'open-document', workspaceId: issue.documentWorkspaceId, path: issue.documentPath })}>Dokument</Button>
       )}
       {isWebUrl(issue.url) && (
-        <Button variant="outline" size="sm" tooltip="Ticket im Browser öffnen" onPress={openUrl(issue.url)}>Ticket</Button>
+        <Button variant="outline" size="xs" icon="open-external" tooltip="Ticket im Browser öffnen" onPress={openUrl(issue.url)}>Ticket</Button>
       )}
     </Row>
   )
@@ -112,10 +112,9 @@ export function DetailView({ issue }: { issue: Issue }) {
       )}
       <Actions issue={issue} />
       {issue.nextStep && (
-        <Stack gap="xs">
-          <Heading level={3}>Weiter</Heading>
+        <Callout tone="accent" icon="next" title="Weiter">
           <Text size="sm">{issue.nextStep}</Text>
-        </Stack>
+        </Callout>
       )}
       <Requirements issue={issue} />
       <KeyValue label="Stand" items={facts(issue)} />
