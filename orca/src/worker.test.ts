@@ -1,5 +1,5 @@
 // Runs the worker over a mock host, with the real bin/i of this repository against a temp project.
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
@@ -229,4 +229,40 @@ test('board.tracker refuses a project Orca does not list', async () => {
   const worker = await mountWorker(main, { host: host(tempProject()) })
   await assert.rejects(worker.request('board.tracker', { projectId: 'nope' }))
   await worker.deactivate()
+})
+
+test('board.load gives a short session id its full id from the transcripts of its workspace, or marks it lost', async () => {
+  const project = tempProject()
+  writeFileSync(join(project, '.issues', 'DEMO-2.md'), [
+    '---', 'key: DEMO-2', 'title: Mit Sessions', 'status: in-progress', 'tracker: jira', 'branch: feature/DEMO-1',
+    'sessions:', '  - 2026-11-01 8225E613 feature/DEMO-1', '  - 2026-11-02 deadbeef feature/DEMO-1', '  - 2026-11-03 ab12cd34 feature/DEMO-1',
+    '  - 2026-11-04 11111111-2222-3333-4444-555555555555 feature/DEMO-1', '  - 2026-11-05 22222222-2222-4222-8222-222222222222 feature/DEMO-1',
+    'updated: 2026-12-01', '---', ''
+  ].join('\n'))
+  const config = mkdtempSync(join(tmpdir(), 'claude-config-'))
+  const own = join(config, 'projects', project.replace(/[^A-Za-z0-9]/g, '-'))
+  const other = join(config, 'projects', '-sites-anderes-projekt')
+  mkdirSync(own, { recursive: true })
+  mkdirSync(other, { recursive: true })
+  writeFileSync(join(own, '8225e613-3cad-4738-8f08-1c540430d317.jsonl'), '')
+  writeFileSync(join(own, '11111111-2222-3333-4444-555555555555.jsonl'), '')
+  writeFileSync(join(other, 'ab12cd34-0000-4000-8000-000000000000.jsonl'), '')
+  const before = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = config
+  try {
+    const worker = await mountWorker(main, { host: host(project) })
+    const issue = (await worker.request('board.load')).issues.find(i => i.key === 'DEMO-2')
+    assert.deepEqual(issue?.sessions.map(s => [s.id, s.lost ?? false]), [
+      ['8225e613-3cad-4738-8f08-1c540430d317', false],
+      ['deadbeef', true],
+      ['ab12cd34', true],
+      ['11111111-2222-3333-4444-555555555555', false],
+      ['22222222-2222-4222-8222-222222222222', true]
+    ], 'case does not matter, a transcript of another folder does not count, a full id without transcript is lost too')
+    await worker.deactivate()
+  } finally {
+    if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = before
+    rmSync(config, { recursive: true, force: true })
+  }
 })

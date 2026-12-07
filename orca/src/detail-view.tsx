@@ -70,14 +70,15 @@ function Sessions({ issue }: { issue: Issue }) {
           const action: BoardAction | null = terminalId
             ? { kind: 'focus-terminal', terminalId }
             : unmatched ? { kind: 'jump-to-agent', workspaceId: issue.workspaceId! }
-              : s.workspaceId ? { kind: 'resume-session', workspaceId: s.workspaceId, sessionId: s.id } : null
-          const label = unmatched ? 'Agent läuft' : SESSION[state].state
-          const hint = unmatched ? 'Zum Agenten' : action ? SESSION[state].action : 'Kein Orca-Workspace für diesen Branch'
+              : s.workspaceId && !s.lost ? { kind: 'resume-session', workspaceId: s.workspaceId, sessionId: s.id } : null
+          const label = unmatched ? 'Agent läuft' : s.lost && !terminalId ? 'Nicht auffindbar' : SESSION[state].state
+          const hint = unmatched ? 'Zum Agenten' : action ? SESSION[state].action
+            : s.lost ? 'Session nicht mehr auffindbar' : 'Kein Orca-Workspace für diesen Branch'
           return (
             <ListItem
               key={`${index}-${s.id}`}
-              icon={unmatched ? 'agent' : SESSION[state].icon}
-              title={`${label} · ${s.date} · ${s.id}`}
+              icon={unmatched ? 'agent' : s.lost && !terminalId ? 'warning' : SESSION[state].icon}
+              title={`${label} · ${s.date} · ${s.id.slice(0, 8)}`}
               description={`${hint} · Branch ${s.branch}`}
               disabled={!action}
               onPress={action ? run(action) : undefined}

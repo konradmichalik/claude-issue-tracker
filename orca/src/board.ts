@@ -36,7 +36,14 @@ export interface Workspace {
 
 export type ProjectResult = { project: Project; rows: Row[]; dir: string } | { project: Project; error: string }
 
-export interface Session { date: string; id: string; branch: string; workspaceId: string | null }
+export interface Session {
+  date: string
+  id: string
+  branch: string
+  workspaceId: string | null
+  /** Set when the workspace's folder holds no single Claude transcript of this id: `claude --resume` would fail. */
+  lost?: true
+}
 
 export interface Issue extends Omit<Row, 'file' | 'sessions'> {
   project: string

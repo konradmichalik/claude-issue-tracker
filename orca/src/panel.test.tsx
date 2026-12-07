@@ -526,3 +526,16 @@ test('a ticket row says that it opens the workspace, or why it cannot', async ()
   assert.equal(row?.props.disabled, true)
   await view.unmount()
 })
+
+test('a session whose transcript is gone cannot be resumed and says so', async () => {
+  const board = JSON.parse(JSON.stringify(sampleBoard))
+  const demo = board.issues.find((i: { key: string }) => i.key === 'DEMO-405')
+  demo.sessions = [{ ...demo.sessions[0], lost: true }]
+  const { view } = await mountBoard(undefined, board)
+  await view.press({ type: 'ListItem', label: 'Cache-Tags für die News-Liste' })
+  await view.toggle({ type: 'Collapsible', label: 'Sessions (1)' })
+  const row = view.find({ type: 'ListItem', label: /5f20c8e3/ })
+  assert.equal(row?.props.disabled, true)
+  assert.match(String(row?.props.description), /^Session nicht mehr auffindbar/)
+  await view.unmount()
+})

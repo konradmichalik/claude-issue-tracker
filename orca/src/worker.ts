@@ -1,13 +1,14 @@
 // The plugin's worker: reads every local Orca project's `.issues/` through `bin/i list --json` and
 // joins the rows with the workspaces' agent state. It never writes a document; the only tracker
-// access is the read-only `bin/i query` for the project the panel asks about.
+// access is the read-only `bin/i query` for the project the panel asks about. To resume a session it
+// reads the file names of the workspace's Claude transcripts, never their contents.
 import { execFile } from 'node:child_process'
 import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { buildBoard, type Project, type ProjectResult, type Row, type Workspace } from './board'
+import { buildBoard, type Board, type Project, type ProjectResult, type Row, type Session, type Workspace } from './board'
 import type { BoardAction, SessionAgent, TrackerAnswer } from './protocol'
 
 const TIMEOUT_MS = 5000
@@ -99,6 +100,37 @@ async function inBatches<T, R>(items: T[], size: number, run: (item: T) => Promi
   return results
 }
 
+// Claude keeps a folder's transcripts in projects/<folder path with every other character as "-">,
+// and `claude --resume` finds a session only from that folder.
+function transcriptIds(workspacePath: string): string[] {
+  const root = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
+  try {
+    return readdirSync(join(root, workspacePath.replace(/[^A-Za-z0-9]/g, '-')))
+      .filter(f => f.endsWith('.jsonl')).map(f => f.slice(0, -'.jsonl'.length))
+  } catch {
+    return []
+  }
+}
+
+// Older documents keep the first 8 characters of a session id, and `claude --resume` does not accept
+// a prefix. Only sessions a row can resume are looked up, each workspace's folder read once, file
+// names only. No single transcript of that id in the workspace's folder (Claude deletes old ones)
+// means it cannot be resumed.
+function withFullSessionIds(board: Board, workspaces: Workspace[]): Board {
+  const ids = new Map<string, string[]>()
+  const idsOf = (workspaceId: string) => {
+    if (!ids.has(workspaceId)) ids.set(workspaceId, transcriptIds(workspaces.find(w => w.id === workspaceId)?.path ?? ''))
+    return ids.get(workspaceId)!
+  }
+  const full = (s: Session): Session => {
+    if (!s.workspaceId) return s
+    const prefix = s.id.toLowerCase()
+    const hits = /^[0-9a-f-]{8,}$/.test(prefix) ? idsOf(s.workspaceId).filter(id => id.startsWith(prefix)) : []
+    return hits.length === 1 ? { ...s, id: hits[0] } : { ...s, lost: true }
+  }
+  return { ...board, issues: board.issues.map(i => ({ ...i, sessions: i.sessions.map(full) })) }
+}
+
 async function loadBoard(orca: OrcaWorkerApi) {
   const bin = findBin()
   const { projects } = await orca.host.call('project.list', {})
@@ -107,7 +139,7 @@ async function loadBoard(orca: OrcaWorkerApi) {
     ? await inBatches(local, PARALLEL, p => listProject(bin, { id: p.id, name: p.name, path: p.path }))
     : local.map(p => ({ project: { id: p.id, name: p.name, path: p.path }, error: 'bin/i nicht gefunden' }))
   const { workspaces } = await orca.host.call('workspace.list', { includeStatus: true })
-  return buildBoard(results, workspaces as Workspace[])
+  return withFullSessionIds(buildBoard(results, workspaces as Workspace[]), workspaces as Workspace[])
 }
 
 async function jumpToAgent(orca: OrcaWorkerApi, workspaceId: string) {
