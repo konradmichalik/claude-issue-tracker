@@ -14,8 +14,8 @@ This repository is the tooling itself. It ships as a Claude Code plugin (`.claud
 - `agents/{locate,history,patterns,reproduce}.md`: subagent contracts used inside `/i:new`
 - `skills/issue-management/SKILL.md`: single source of truth for document format, lifecycle and section conventions
 - `hooks/hooks.json`, `session-start.sh`, `stop.sh`, `guard.sh`: SessionStart prints active-issue status, Stop nudges once per session for an unrecorded, dirty active issue, PreToolUse (Bash) turns every `bin/i post` and `bin/i move` (except `move --start`, the `/i:new` status move) into a permission prompt
-- `bin/i`: CLI for ref resolution, fetch, sync, post, attach, sessions, recall, list, status, check-note
-- `lib/`: the only code that talks to trackers or parses and writes issue Markdown (`ref.js`, `doc.js`, `normalize.js`, `cache.js`, `diff.js`, `render.js`, `recall.js`, `listing.js`, `migrate.js`, `adapters/{jira,github,redmine}.js`)
+- `bin/i`: CLI for ref resolution, fetch, sync, post, attach, sessions, recall, list, query, status, check-note
+- `lib/`: the only code that talks to trackers or parses and writes issue Markdown (`ref.js`, `doc.js`, `normalize.js`, `cache.js`, `diff.js`, `render.js`, `recall.js`, `listing.js`, `query.js`, `migrate.js`, `adapters/{jira,github,redmine}.js`)
 - `docs/`: `cli-reference.md`, `commands.md`, `document-format.md`, `trackers.md`
 - `install.sh`, `uninstall.sh`: wrap the `claude plugin` install and uninstall commands
 - `orca/`: Orca sidebar panel "Issue Board" (TSX, Orca component catalog). A trusted worker (`src/worker.ts`) runs `bin/i list --json` in every local Orca project with `.issues/` and joins the rows with the workspaces' agent state (`src/board.ts`); `src/sample.ts` is the test fixture

@@ -32,6 +32,40 @@ documents are read leniently: YAML quotes around `title` are dropped, a missing
 title comes from the `# KEY — Title` heading (else the key), a missing status
 from a `**Status:**` line, and a missing `updated` from the file date.
 
+## `bin/i query`
+
+```bash
+bin/i query
+```
+
+```json
+{ "tickets": [{ "key": "PROJ-312", "title": "…", "status": "In Arbeit", "url": "https://…" }], "failed": [], "truncated": false }
+```
+
+The open tracker tickets of the project, for the Orca panel in `orca/`.
+Read-only. Which trackers to ask comes from the local documents, there is no
+project configuration:
+
+- **Jira**: one call per project key found in the Jira documents (`NLD-115`
+  gives `NLD`), limited to the unfinished tickets of the open sprint
+  (`sprint in openSprints() AND statusCategory != Done`). It asks the site
+  jira-cli is configured for, so documents from a second Jira site land in
+  `failed` or match a project of the same key there. The URL
+  is built from the `url:` of a document of that project, else `null`. An
+  empty sprint is an empty list.
+- **GitHub**: the project's own repository (its GitHub `origin`), once a
+  GitHub document names it in `ref:`. All open issues, as `GH-<n>` with status
+  `open`. A document about another repository does not bring that
+  repository's issues along.
+
+A Jira project shows up only once it has a document. Without such documents
+the answer is empty and nothing goes over the network. Each call returns at
+most 100 tickets; `truncated` is true when one of them hit that limit. The
+output carries key, title, status and URL, no person fields. A call that
+fails, such as a Jira project that no longer exists or a missing CLI, is
+skipped: its project key or repository goes into `failed`, the CLI's error to
+stderr, and the other projects are still listed.
+
 ## `bin/i status`
 
 ```bash

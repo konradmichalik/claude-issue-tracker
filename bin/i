@@ -3,17 +3,18 @@ import { writeFileSync, mkdirSync, readFileSync, existsSync, statSync, readdirSy
 import { execFileSync } from 'node:child_process'
 import { join, dirname, basename, resolve } from 'node:path'
 
-import { parseRef } from '../lib/ref.js'
+import { parseRef, resolveOriginRepo } from '../lib/ref.js'
 import {
   resolveIssuesDir, ensureIssuesDir, readIssue, resolveActiveIssue, setFrontmatter,
   parseFrontmatter, getSection, parseRequirements, listIssues
 } from '../lib/doc.js'
-import { fetchJira, postJiraComment, moveJiraStatus, preflightJira } from '../lib/adapters/jira.js'
-import { fetchGithub, postGithubComment, closeGithub, preflightGithub } from '../lib/adapters/github.js'
+import { fetchJira, postJiraComment, moveJiraStatus, preflightJira, listJiraSprint } from '../lib/adapters/jira.js'
+import { fetchGithub, postGithubComment, closeGithub, preflightGithub, listGithubOpen } from '../lib/adapters/github.js'
 import { fetchRedmine } from '../lib/adapters/redmine.js'
 import { normalizeJira, normalizeGithub, normalizeRedmine } from '../lib/normalize.js'
 import { readCache, writeCache } from '../lib/cache.js'
 import { issueRow, mergedBranches } from '../lib/listing.js'
+import { queryTargets, jiraTickets, githubTickets, PAGE } from '../lib/query.js'
 import { diffPayloads, renderDiff } from '../lib/diff.js'
 import { renderReport } from '../lib/render.js'
 import { recall, findSessionStart } from '../lib/recall.js'
@@ -332,6 +333,27 @@ function cmdList() {
   for (const r of rows) console.log(line(r))
 }
 
+// Read-only feed of the open tracker tickets for the Orca board: the Jira sprint and open GitHub issues.
+// A call that fails (a project gone from Jira, a missing CLI) is skipped and named in `failed`.
+function cmdQuery() {
+  let origin = null
+  try { origin = resolveOriginRepo() } catch {}
+  const { jira, github } = queryTargets(listIssues(resolveIssuesDir()), origin && `${origin.owner}/${origin.repo}`)
+  const calls = jira.map(({ project, base }) => ({ name: project, list: () => jiraTickets(listJiraSprint(project, PAGE), base) }))
+  if (github) calls.push({ name: `${origin.owner}/${origin.repo}`, list: () => githubTickets(listGithubOpen(origin.owner, origin.repo, PAGE)) })
+  const pages = []
+  const failed = []
+  for (const { name, list } of calls) {
+    try {
+      pages.push(list())
+    } catch (error) {
+      failed.push(name)
+      console.error(`${name}: ${String(error.stderr || error.message).trim()}`)
+    }
+  }
+  console.log(JSON.stringify({ tickets: pages.flat(), failed, truncated: pages.some(page => page.length >= PAGE) }))
+}
+
 function cmdCheckNote() {
   // readFileSync(0) blockiert bis EOF. Auf einem TTY käme nie eines, der Hook
   // würde hängen und damit das Sessionende verhindern.
@@ -445,6 +467,7 @@ const commands = {
   recall: cmdRecall,
   status: cmdStatus,
   list: cmdList,
+  query: cmdQuery,
   doctor: cmdDoctor,
   'check-note': cmdCheckNote,
   guard: cmdGuard,

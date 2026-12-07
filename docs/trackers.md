@@ -55,7 +55,11 @@ bin/i ref 22
 > once with [`bin/i doctor`](cli-reference.md#bini-doctor).
 
 - **Jira** — [jira-cli](https://github.com/ankitpokhrel/jira-cli), authenticated (`jira me`).
+  [`bin/i query`](cli-reference.md#bini-query) lists the open sprint per Jira
+  project found in the local documents.
 - **GitHub** — [gh](https://cli.github.com/), authenticated (`gh auth status`).
+  `bin/i query` lists the open issues of the project's own repository once a
+  GitHub document names it.
 - **Redmine** — `curl` only; read-only, no comment posting. Redmine hosts
   default to `forge.typo3.org`. Additional hosts go in
   `~/.config/i/trackers.json`:
