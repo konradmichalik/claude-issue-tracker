@@ -15,7 +15,7 @@ import { normalizeJira, normalizeGithub, normalizeRedmine } from '../lib/normali
 import { readCache, writeCache } from '../lib/cache.js'
 import { diffPayloads, renderDiff } from '../lib/diff.js'
 import { renderReport } from '../lib/render.js'
-import { recall } from '../lib/recall.js'
+import { recall, findSessionStart } from '../lib/recall.js'
 import { findClaudeIssuesDirs, migrateDir } from '../lib/migrate.js'
 import { localDate } from '../lib/date.js'
 import { guardDecision } from '../lib/guard.js'
@@ -222,8 +222,18 @@ function cmdSessions() {
   const content = readIssue(dir, target)
   if (!content) die(`Kein Dokument für ${target}.`)
   const fm = parseFrontmatter(content)
-  console.log(JSON.stringify(fm.sessions || [], null, 2))
+  const sessions = [].concat(fm.sessions || [])
+  if (!sessions.length) { console.log(`Keine Sessions vermerkt bei ${target}.`); return }
+  for (const entry of sessions) {
+    const start = findSessionStart(entry.split(' ')[1] || '')
+    console.log(entry)
+    console.log(start
+      ? `  cd ${shellQuote(start.cwd)} && claude --resume ${start.sessionId}`
+      : '  Startordner unbekannt (kein eindeutiges Transcript gefunden)')
+  }
 }
+
+const shellQuote = s => `'${s.replaceAll("'", "'\\''")}'`
 
 function cmdSessionAdd() {
   const [input, sessionId, branch] = args

@@ -208,7 +208,7 @@ Beim Lesen werden folgende Namen als äquivalent zu den kanonischen behandelt (c
 
 ## Sessions
 
-`sessions:` im Frontmatter verknüpft ein Issue mit jeder Claude-Code-Session, die daran gearbeitet hat — geschrieben von `i:new` (erste Session) und `bin/i session-add` (Folgesessions, volle Session-ID). Der SessionStart-Hook gibt nur den Status aus und schreibt nichts. `bin/i sessions <ref>` listet sie, `claude --resume <id>` nimmt eine wieder auf.
+`sessions:` im Frontmatter verknüpft ein Issue mit jeder Claude-Code-Session, die daran gearbeitet hat. Geschrieben wird es von `i:new` (erste Session) und `bin/i session-add` (Folgesessions, volle Session-ID). Der SessionStart-Hook gibt nur den Status aus und schreibt nichts. `bin/i sessions <ref>` listet sie samt Befehl zum Fortsetzen und löst dabei auch kurze IDs älterer Einträge über das Transcript auf. `claude --resume <id>` findet eine Session nur im Startordner, deshalb steht das `cd` dorthin mit im Befehl.
 
 Für Kontext, der nie ins Dokument geschrieben wurde: `bin/i recall <key>` durchsucht alle lokalen Transcripts (`~/.claude/projects/**/*.jsonl`) nach dem Key und gibt pro Session die früheste Fundstelle mit Datum, Session und Kontextzeile aus. Subagent-Transcripts zählen zur Eltern-Session.
 

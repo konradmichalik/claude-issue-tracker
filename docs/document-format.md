@@ -82,11 +82,12 @@ weeks of real usage. An effort estimate can still live under an optional
 
 ## Sessions and the Stop hook
 
-`sessions:` links an issue to every Claude Code session that worked on it —
+`sessions:` links an issue to every Claude Code session that worked on it. It is
 written by `/i:new` on the first session and by `bin/i session-add` for later
-ones (the full session ID, so `claude --resume <id>` works). The `SessionStart`
-hook only prints the status and does not append. `bin/i sessions <ref>` lists them;
-`claude --resume <id>` picks one back up.
+ones (the full session ID). The `SessionStart`
+hook only prints the status and does not append. `bin/i sessions <ref>` lists them
+together with the resume command for each, run from the folder the session was
+started in.
 
 The `Stop` hook checks, once per session, whether the active issue has
 uncommitted changes and no `Erkenntnisse` entry for today. If both are true it

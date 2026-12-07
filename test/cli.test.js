@@ -79,6 +79,7 @@ test('guard does not honor --start inside a comment, a quoted argument or after 
   assert.equal(decide('/p/bin/i move PROJ-1 "In Arbeit" --start'), '')
 })
 
+
 function fakeHome() {
   const home = mkdtempSync(join(tmpdir(), 'i-home-'))
   const projectDir = join(home, '.claude', 'projects', '-work-trees-proj-312')
@@ -92,9 +93,27 @@ function fakeHome() {
 
 const runWithHome = (cwd, home, ...args) => spawnSync('node', [bin, ...args], { cwd, encoding: 'utf-8', env: { ...process.env, HOME: home } })
 
+test('sessions prints the resume command in the start folder of each recorded session', () => {
+  const out = runWithHome(project(), fakeHome(), 'sessions', 'PROJ-312').stdout
+  assert.match(out, /2026-09-06 491b05d1 PROJ-312-sortierung/)
+  assert.match(out, /cd '\/work\/trees\/it'\\''s proj-312' && claude --resume 491b05d1-aaaa-bbbb-cccc-000000000001/)
+})
+
+test('sessions says so when the transcript of a recorded session is gone', () => {
+  const home = mkdtempSync(join(tmpdir(), 'i-home-'))
+  assert.match(runWithHome(project(), home, 'sessions', 'PROJ-312').stdout, /Startordner unbekannt/)
+})
+
 test('recall lists a session once even when its subagents mention the key too', () => {
   const lines = runWithHome(project(), fakeHome(), 'recall', 'PROJ-312').stdout.trim().split('\n')
   assert.equal(lines.length, 1)
   assert.match(lines[0], /491b05d1.*arbeite an PROJ-312/)
 })
 
+test('sessions does not resolve a missing or too short session ID to some other transcript', () => {
+  const dir = project()
+  writeFileSync(join(dir, '.issues', 'PROJ-312.md'), fixture.replace('2026-09-06 491b05d1 PROJ-312-sortierung', '2026-09-06'))
+  const out = runWithHome(dir, fakeHome(), 'sessions', 'PROJ-312').stdout
+  assert.match(out, /Startordner unbekannt/)
+  assert.doesNotMatch(out, /claude --resume/)
+})

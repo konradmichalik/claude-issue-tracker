@@ -90,8 +90,12 @@ document.
 bin/i sessions PROJ-312
 ```
 
-Lists the `sessions:` entries recorded for that issue — pair with
-`claude --resume <id>` to pick one back up.
+Lists the `sessions:` entries recorded for that issue, each followed by the
+command that resumes it: `cd '<start folder>' && claude --resume <id>`. The
+start folder comes from the session's transcript, because `claude --resume`
+only finds a session from the folder it was started in (a worktree, for
+example). Short IDs from older entries are resolved to the full ID. When no
+transcript or more than one matches, the line says the start folder is unknown.
 
 ## `bin/i migrate-once`
 
