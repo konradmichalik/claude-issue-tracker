@@ -19,6 +19,19 @@ PROJ-312  in-progress  jira     2/5          2026-09-06
 Every local issue, sorted by `updated`, newest first. No model turn, no
 network call.
 
+`bin/i list --json` prints `{ "dir", "issues": [...] }` instead, one row per
+document for the Orca panel in `orca/`: frontmatter fields, requirements with
+their checked state and `progress`, `nextStep` from the newest breadcrumb, the
+newest `finding` that is not a breadcrumb, the parsed `sessions`, and from the sync cache `trackerStatus`,
+`parent` and the newest `comment` (date and text, no author). `merged` is true
+when the document's branch is merged into `origin/HEAD` (or `main` without a
+remote HEAD) and has commits of its own: a branch whose tip lies on the base's
+first-parent line, such as one just created or fast-forwarded, does not count.
+It reads the local refs only and never fetches. Hand-written and older
+documents are read leniently: YAML quotes around `title` are dropped, a missing
+title comes from the `# KEY — Title` heading (else the key), a missing status
+from a `**Status:**` line, and a missing `updated` from the file date.
+
 ## `bin/i status`
 
 ```bash

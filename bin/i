@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs'
+import { writeFileSync, mkdirSync, readFileSync, existsSync, statSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join, dirname, basename, resolve } from 'node:path'
 
@@ -13,6 +13,7 @@ import { fetchGithub, postGithubComment, closeGithub, preflightGithub } from '..
 import { fetchRedmine } from '../lib/adapters/redmine.js'
 import { normalizeJira, normalizeGithub, normalizeRedmine } from '../lib/normalize.js'
 import { readCache, writeCache } from '../lib/cache.js'
+import { issueRow, mergedBranches } from '../lib/listing.js'
 import { diffPayloads, renderDiff } from '../lib/diff.js'
 import { renderReport } from '../lib/render.js'
 import { recall, findSessionStart } from '../lib/recall.js'
@@ -293,8 +294,28 @@ function cmdStatus() {
   if (lastBreadcrumb) console.log(`\nLetzter Breadcrumb:\n${lastBreadcrumb}`)
 }
 
+// --json is the feed of the Orca panel: one row per document with what the list and detail views show.
+function listJson(dir) {
+  const merged = mergedBranches(process.cwd())
+  const files = existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.md')) : []
+  const rows = files.flatMap(file => {
+    let cache = null
+    try { cache = readCache(dir, file.replace(/\.md$/, '')) } catch {}
+    // A document renamed or removed while the panel reloads is skipped, not fatal for the project.
+    try {
+      const path = join(dir, file)
+      const modified = statSync(path).mtime.toISOString().slice(0, 10)
+      return [issueRow({ file, content: readFileSync(path, 'utf-8'), cache, merged, modified })]
+    } catch {
+      return []
+    }
+  })
+  console.log(JSON.stringify({ dir, issues: rows }))
+}
+
 function cmdList() {
   const dir = resolveIssuesDir()
+  if (args.includes('--json')) return listJson(dir)
   const issues = listIssues(dir).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''))
   if (!issues.length) { console.log(`Keine Issues in ${dir}`); return }
   const rows = issues.map(i => ({

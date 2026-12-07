@@ -117,3 +117,17 @@ test('sessions does not resolve a missing or too short session ID to some other 
   assert.match(out, /Startordner unbekannt/)
   assert.doesNotMatch(out, /claude --resume/)
 })
+
+test('list --json prints every document as a row for the Orca panel', () => {
+  const result = run(project(), 'list', '--json')
+  assert.equal(result.status, 0)
+  const out = JSON.parse(result.stdout)
+  assert.equal(out.issues.length, 1)
+  assert.equal(out.issues[0].key, 'PROJ-312')
+  assert.equal(out.issues[0].merged, false, 'a temp dir without git has no merged branches')
+})
+
+test('list --json prints an empty list instead of the German hint when there are no documents', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'i-test-'))
+  assert.deepEqual(JSON.parse(run(dir, 'list', '--json').stdout).issues, [])
+})
