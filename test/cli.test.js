@@ -79,3 +79,22 @@ test('guard does not honor --start inside a comment, a quoted argument or after 
   assert.equal(decide('/p/bin/i move PROJ-1 "In Arbeit" --start'), '')
 })
 
+function fakeHome() {
+  const home = mkdtempSync(join(tmpdir(), 'i-home-'))
+  const projectDir = join(home, '.claude', 'projects', '-work-trees-proj-312')
+  const sessionId = '491b05d1-aaaa-bbbb-cccc-000000000001'
+  mkdirSync(join(projectDir, sessionId, 'subagents'), { recursive: true })
+  const entry = (text, extra = {}) => JSON.stringify({ sessionId, cwd: "/work/trees/it's proj-312", timestamp: '2026-09-06T10:00:00Z', message: { content: text }, ...extra })
+  writeFileSync(join(projectDir, `${sessionId}.jsonl`), [JSON.stringify({ type: 'summary' }), entry('arbeite an PROJ-312')].join('\n'))
+  writeFileSync(join(projectDir, sessionId, 'subagents', 'agent-a1.jsonl'), entry('suche PROJ-312', { isSidechain: true, timestamp: '2026-09-06T10:05:00Z' }))
+  return home
+}
+
+const runWithHome = (cwd, home, ...args) => spawnSync('node', [bin, ...args], { cwd, encoding: 'utf-8', env: { ...process.env, HOME: home } })
+
+test('recall lists a session once even when its subagents mention the key too', () => {
+  const lines = runWithHome(project(), fakeHome(), 'recall', 'PROJ-312').stdout.trim().split('\n')
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /491b05d1.*arbeite an PROJ-312/)
+})
+

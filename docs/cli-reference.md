@@ -79,8 +79,9 @@ bin/i recall GH-101
 ```
 
 Searches every local Claude Code transcript (`~/.claude/projects/**/*.jsonl`)
-for the key and prints each hit with its date, session, and a snippet of
-surrounding text. For context that was discussed but never written into a
+for the key and prints one hit per session (the earliest) with its date,
+session, and a snippet of surrounding text. Subagent transcripts count toward
+their parent session. For context that was discussed but never written into a
 document.
 
 ## `bin/i sessions`

@@ -104,4 +104,4 @@ once-per-session marker.
 
 For anything that never made it into a document at all: `bin/i recall <key>`
 searches every local Claude Code transcript for the key and prints where it
-turned up, with date and session.
+first turned up in each session, with date and session.
