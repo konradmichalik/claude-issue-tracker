@@ -18,7 +18,7 @@ This repository is the tooling itself. It ships as a Claude Code plugin (`.claud
 - `lib/`: the only code that talks to trackers or parses and writes issue Markdown (`ref.js`, `doc.js`, `normalize.js`, `cache.js`, `diff.js`, `render.js`, `recall.js`, `listing.js`, `migrate.js`, `adapters/{jira,github,redmine}.js`)
 - `docs/`: `cli-reference.md`, `commands.md`, `document-format.md`, `trackers.md`
 - `install.sh`, `uninstall.sh`: wrap the `claude plugin` install and uninstall commands
-- `orca/`: Orca sidebar panel "Issue Board" (TSX, Orca component catalog). Currently a clickable mock on sample data in `src/sample.ts`; the real panel will read rows through a worker that calls `bin/i`
+- `orca/`: Orca sidebar panel "Issue Board" (TSX, Orca component catalog). A trusted worker (`src/worker.ts`) runs `bin/i list --json` in every local Orca project with `.issues/` and joins the rows with the workspaces' agent state (`src/board.ts`); `src/sample.ts` is the test fixture
 
 ## Architecture rules
 
@@ -65,7 +65,7 @@ Then run the relevant `bin/i` subcommand (`status`, `list`, `active`) against lo
 `npm test` does not cover `orca/`. After a change there, run from `orca/`:
 
 ```bash
-orca plugin test .                    # panel tests in src/panel.test.tsx
+orca plugin test .                    # panel, board and worker tests in src/*.test.ts(x)
 orca plugin check .                   # renders the panel once, reports errors with file:line
 orca plugin validate .                # manifest
 ```

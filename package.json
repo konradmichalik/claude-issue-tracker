@@ -8,6 +8,6 @@
     "i": "./bin/i"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test 'test/**/*.test.js'"
   }
 }

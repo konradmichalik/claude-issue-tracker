@@ -1,6 +1,6 @@
 import { Badge, Button, Callout, Heading, KeyValue, List, ListItem, Row, Stack, Text, set } from 'orca'
-import { LIVE, ageText, mock, progressText, selectedKey, statusLabel } from './model'
-import type { Issue } from './sample'
+import type { Issue } from './board'
+import { LIVE, ageText, isWebUrl, openUrl, progressText, run, selectedKey, statusLabel } from './model'
 
 function facts(issue: Issue) {
   return [
@@ -17,7 +17,7 @@ function Requirements({ issue }: { issue: Issue }) {
   if (!issue.requirements?.length) return null
   return (
     <Stack gap="xs">
-      <Heading level={3}>Anforderungen <Badge>{progressText({ checked: issue.requirements.filter(r => r.checked).length, total: issue.requirements.length }) ?? ''}</Badge></Heading>
+      <Heading level={3}>Anforderungen <Badge>{progressText(issue.progress) ?? ''}</Badge></Heading>
       {/* Read-only: a requirement is checked off in the document, and only after verification.
           KeyValue wraps long text, where a list row would cut it off in the narrow sidebar. */}
       <KeyValue
@@ -38,13 +38,15 @@ function Sessions({ issue }: { issue: Issue }) {
       <List label="Sessions">
         {newestFirst.map((s, index) => {
           const running = index === 0 && (issue.live === 'working' || issue.live === 'waiting')
+          const target = running ? issue.workspaceId : s.workspaceId
           return (
             <ListItem
-              key={s.id}
+              key={`${index}-${s.id}`}
               icon={running ? 'agent' : 'play'}
               title={`${running ? 'läuft · ' : ''}${s.date} · ${s.id}`}
-              description={`${running ? 'Zum Agenten springen' : 'Fortsetzen'} · Branch ${s.branch}`}
-              onPress={running ? mock('Zum laufenden Agenten springen', issue.key) : mock(`Session ${s.id} fortsetzen`, issue.key)}
+              description={`${!target ? 'Kein Orca-Workspace für diesen Branch' : running ? 'Zum Agenten springen' : 'Fortsetzen'} · Branch ${s.branch}`}
+              disabled={!target}
+              onPress={target ? run(running ? { kind: 'jump-to-agent', workspaceId: target } : { kind: 'resume-session', workspaceId: target, sessionId: s.id }) : undefined}
             />
           )
         })}
@@ -77,14 +79,18 @@ export function DetailView({ issue }: { issue: Issue }) {
       </Stack>
       {issue.live === 'waiting' && (
         <Callout tone="warning" icon="bell" title="Claude wartet auf deine Antwort">
-          <Button size="sm" onPress={mock('Zum laufenden Agenten springen', issue.key)}>Zum Agenten springen</Button>
+          {issue.workspaceId && <Button size="sm" onPress={run({ kind: 'jump-to-agent', workspaceId: issue.workspaceId })}>Zum Agenten springen</Button>}
         </Callout>
       )}
       <Row gap="sm" wrap>
-        <Button variant="solid" size="sm" icon="folder" onPress={mock('Workspace öffnen', issue.key)}>Workspace öffnen</Button>
-        <Button variant="outline" size="sm" icon="file-text" onPress={mock('Dokument öffnen', issue.key)}>Dokument öffnen</Button>
-        {issue.url && (
-          <Button variant="outline" size="sm" icon="open-external" onPress={mock('Ticket im Browser öffnen', issue.key)}>Im Browser öffnen</Button>
+        {issue.workspaceId && (
+          <Button variant="solid" size="sm" icon="folder" onPress={run({ kind: 'open-workspace', workspaceId: issue.workspaceId })}>Workspace öffnen</Button>
+        )}
+        {issue.documentWorkspaceId && (
+          <Button variant="outline" size="sm" icon="file-text" onPress={run({ kind: 'open-document', workspaceId: issue.documentWorkspaceId, path: issue.documentPath })}>Dokument öffnen</Button>
+        )}
+        {isWebUrl(issue.url) && (
+          <Button variant="outline" size="sm" icon="open-external" onPress={openUrl(issue.url)}>Im Browser öffnen</Button>
         )}
       </Row>
       <KeyValue label="Stand" items={facts(issue)} />

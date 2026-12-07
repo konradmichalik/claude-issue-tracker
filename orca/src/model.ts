@@ -1,5 +1,6 @@
-import { atom, set } from 'orca'
-import type { Issue, Live, Status } from './sample'
+import { atom, host, plugin, set } from 'orca'
+import type { Board, Issue, Live, Status } from './board'
+import type { BoardAction } from './protocol'
 
 export const DORMANT_DAYS = 14
 export const DONE_DAYS = 7
@@ -21,16 +22,46 @@ export const LIVE: Record<Live, { text: string; tone: 'warning' | 'accent' | 'su
   unread: { text: 'Antwort ungelesen', tone: 'success', icon: 'info', rank: 2 }
 }
 
-export const lastAction = atom<string | null>(null)
+export const board = atom<Board | null>(null)
+export const loadError = atom<string | null>(null)
+export const actionError = atom<string | null>(null)
 export const projectFilter = atom('projectFilter', ALL_PROJECTS)
 export const statusFilter = atom('statusFilter', ALL_STATUSES)
 export const searchQuery = atom('')
 export const selectedKey = atom<string | null>(null)
-export const sprintOnly = atom('sprintOnly', false)
-export const mineOnly = atom('mineOnly', false)
-export const jqlQuery = atom('jqlQuery', '')
 
-export const mock = (what: string, key: string) => () => set(lastAction, `${what} für ${key}`)
+// Keys repeat across projects (the same Jira ticket in two repos), so the project is part of the id.
+export const issueId = (issue: Issue) => `${issue.projectId}/${issue.key}`
+
+export async function loadBoard(): Promise<void> {
+  try {
+    set(board, await plugin.request('board.load'))
+    set(loadError, null)
+  } catch (error) {
+    set(loadError, (error as Error).message)
+  }
+}
+
+export const run = (action: BoardAction) => async () => {
+  try {
+    const result = await plugin.request('board.act', action)
+    set(actionError, result.ok ? null : result.message || 'Aktion fehlgeschlagen')
+  } catch (error) {
+    set(actionError, (error as Error).message)
+  }
+}
+
+// Only web addresses: the URL comes from the document, and a file or app link would launch locally.
+export const isWebUrl = (url: string | null): url is string => !!url && /^https?:\/\//i.test(url)
+
+export const openUrl = (url: string) => async () => {
+  try {
+    const result = await host.call('shell.openExternal', { url })
+    set(actionError, result.opened ? null : 'Link nicht geöffnet')
+  } catch (error) {
+    set(actionError, (error as Error).message)
+  }
+}
 
 export const isKnownStatus = (status: string) => COLUMNS.some(c => c.status === status)
 

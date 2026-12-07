@@ -1,6 +1,6 @@
 import { Badge, Heading, List, ListItem, Stack, set } from 'orca'
-import { LIVE, ageText, progressText, selectedKey } from './model'
-import type { Issue } from './sample'
+import type { Issue } from './board'
+import { LIVE, ageText, issueId, progressText, selectedKey } from './model'
 
 // State comes first because the row icon alone would carry it by shape only, age second because a
 // narrow sidebar truncates the end of the line.
@@ -24,11 +24,11 @@ export function StatusSection({ label, issues, showProject }: { label: string; i
       <List label={label}>
         {issues.map(issue => (
           <ListItem
-            key={issue.key}
+            key={issueId(issue)}
             icon={issue.live ? LIVE[issue.live].icon : 'file-text'}
             title={issue.title}
             description={description(issue, showProject)}
-            onPress={() => set(selectedKey, issue.key)}
+            onPress={() => set(selectedKey, issueId(issue))}
           />
         ))}
       </List>

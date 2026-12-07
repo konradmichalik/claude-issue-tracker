@@ -3,12 +3,13 @@
   "id": "issue-board",
   "name": "Issue Board",
   "version": "0.1.0",
-  "description": "A sidebar panel built from Orca components.",
+  "description": "Local issue documents of all Orca projects with the agent state of their workspaces.",
   "engines": {
-    "orca": ">=1.4.247"
+    "orca": ">=1.4.259"
   },
-  "execution": "sandboxed-ui",
+  "execution": "trusted-worker",
   "pluginApi": 1,
+  "main": "src/worker.ts",
   "contributes": {
     "panels": [
       {
@@ -18,6 +19,25 @@
         "entry": "src/panel.tsx",
         "ui": "components"
       }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
     ]
-  }
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "agent:launch"
+    }
+  ]
 }

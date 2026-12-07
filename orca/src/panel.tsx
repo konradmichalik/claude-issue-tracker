@@ -1,16 +1,28 @@
 import {
-  Badge, Button, Callout, Collapsible, EmptyState, Grid, Heading, IconButton, Input, List, ListItem, Select, Stack,
-  read, set
+  Badge, Button, Callout, Collapsible, EmptyState, Grid, Heading, IconButton, Input, List, ListItem, Row, Select, Spinner,
+  Stack, plugin, read, set, type PanelContext
 } from 'orca'
+import type { Issue } from './board'
 import { DetailView } from './detail-view'
-import { JiraError, JiraFilterControls, MissingDocuments } from './jira-filter'
 import { StatusSection } from './list-view'
 import {
-  ALL_PROJECTS, ALL_STATUSES, COLUMNS, DONE_DAYS, DORMANT_DAYS, byUrgency, isDormant, isKnownStatus,
-  lastAction, matchesSearch, mock, jqlQuery, mineOnly, projectFilter, projectOptions, searchQuery, selectedKey, sprintOnly,
-  statusFilter, statusLabel
+  ALL_PROJECTS, ALL_STATUSES, COLUMNS, DONE_DAYS, DORMANT_DAYS, actionError, board, byUrgency, isDormant, isKnownStatus,
+  issueId, loadBoard, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
+  statusLabel
 } from './model'
-import { issues, queryJira, trackerOf, unreadableProjects, type Issue } from './sample'
+
+const RELOAD_DELAY_MS = 2000
+
+// Agents change state in bursts, so reloads triggered by the worker are coalesced.
+export function setup(ctx: PanelContext): void {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  ctx.subscriptions.push(plugin.on('board.changed', () => {
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => { timer = null; void loadBoard() }, RELOAD_DELAY_MS)
+  }))
+  ctx.subscriptions.push({ dispose: () => { if (timer) clearTimeout(timer) } })
+  void loadBoard()
+}
 
 // Listed across all projects: a project filter must never hide that Claude is waiting somewhere.
 function WaitingSection({ waiting }: { waiting: Issue[] }) {
@@ -21,11 +33,12 @@ function WaitingSection({ waiting }: { waiting: Issue[] }) {
       <List label="Wartet auf dich">
         {waiting.map(i => (
           <ListItem
-            key={i.key}
+            key={issueId(i)}
             icon="bell"
             title={i.title}
-            description={`Zum Agenten · ${i.project} · ${i.key}`}
-            onPress={mock('Zum wartenden Agenten wechseln', i.key)}
+            description={`${i.workspaceId ? 'Zum Agenten' : 'Kein Orca-Workspace gefunden'} · ${i.project} · ${i.key}`}
+            disabled={!i.workspaceId}
+            onPress={i.workspaceId ? run({ kind: 'jump-to-agent', workspaceId: i.workspaceId }) : undefined}
           />
         ))}
       </List>
@@ -39,7 +52,7 @@ const resetFilters = () => {
   set(searchQuery, '')
 }
 
-const open = (issue: Issue) => () => set(selectedKey, issue.key)
+const open = (issue: Issue) => () => set(selectedKey, issueId(issue))
 
 const foldedDescription = (issue: Issue, showProject: boolean, state: string) =>
   [showProject && issue.project, issue.key, state].filter(Boolean).join(' · ')
@@ -68,31 +81,49 @@ function StatusList({ visible, showProject }: { visible: Issue[]; showProject: b
 }
 
 export default function Panel() {
-  const action = read(lastAction)
-  const options = projectOptions(issues)
+  const data = read(board)
+  const failure = read(loadError)
+  const error = read(actionError)
   const stored = read(projectFilter)
-  // A remembered project whose documents are gone would otherwise empty the list without a reason.
-  const project = options.some(o => o.value === stored) ? stored : ALL_PROJECTS
   const status = read(statusFilter)
   const query = read(searchQuery)
+  const selectedId = read(selectedKey)
+
+  if (!data) {
+    return failure
+      ? (
+        <Callout tone="danger" icon="error" title={`Issues nicht geladen: ${failure}`}>
+          <Button size="sm" onPress={loadBoard}>Erneut laden</Button>
+        </Callout>
+      )
+      : <Spinner label="Issues werden geladen" />
+  }
+
+  const issues = data.issues
+  if (issues.length === 0 && data.unreadable.length === 0) {
+    return (
+      <EmptyState icon="file-text" title="Noch keine Issue-Dokumente" description="In keinem Orca-Projekt gibt es .issues/. /i:new legt das erste an.">
+        <Button size="sm" onPress={loadBoard}>Neu laden</Button>
+      </EmptyState>
+    )
+  }
+  const options = projectOptions(issues)
+  // A remembered project whose documents are gone would otherwise empty the list without a reason.
+  const project = options.some(o => o.value === stored) ? stored : ALL_PROJECTS
   const filtered = project !== ALL_PROJECTS
-  const jira = queryJira({ sprint: read(sprintOnly), mine: read(mineOnly), jql: read(jqlQuery) })
-  const jiraKeys = jira && 'keys' in jira ? jira.keys : null
-  const byLocalFilters = issues.filter(i => (!filtered || i.project === project) && matchesSearch(i, query))
-  const shown = jiraKeys ? byLocalFilters.filter(i => trackerOf(i) === 'jira' && jiraKeys.has(i.key)) : byLocalFilters
-  const isActive = (i: Issue) => isKnownStatus(i.status) && !isDormant(i)
-  const active = shown.filter(isActive)
+  const shown = issues.filter(i => (!filtered || i.project === project) && matchesSearch(i, query))
   const matchesStatus = (i: Issue) => status === ALL_STATUSES || i.status === status
-  const hiddenByJira = jiraKeys ? byLocalFilters.filter(i => matchesStatus(i) && trackerOf(i) !== 'jira').length : 0
-  const withoutDocument = jiraKeys ? [...jiraKeys].filter(k => !issues.some(i => i.key === k)).length : 0
+  const active = shown.filter(i => isKnownStatus(i.status) && !isDormant(i))
   const visible = active.filter(matchesStatus)
   const dormant = shown.filter(i => isKnownStatus(i.status) && isDormant(i) && matchesStatus(i)).sort(byUrgency)
   const unknown = status === ALL_STATUSES ? shown.filter(i => !isKnownStatus(i.status)) : []
   const count = (s: string) => active.filter(i => i.status === s).length
-  const selected = issues.find(i => i.key === read(selectedKey))
-  const notice = action && (
-    <Callout tone="accent" icon="info" title={`Mock: würde jetzt ${action}`}>
-      <IconButton icon="close" label="Hinweis schließen" variant="ghost" size="sm" onPress={() => set(lastAction, null)} />
+  const selected = issues.find(i => issueId(i) === selectedId)
+  // A failed reload keeps the old list, so it has to say that the list may be stale.
+  const message = error ?? (failure && `Issues nicht neu geladen: ${failure}`)
+  const notice = message && (
+    <Callout tone="danger" icon="error" title={message}>
+      <IconButton icon="close" label="Hinweis schließen" variant="ghost" size="sm" onPress={() => { set(actionError, null); set(loadError, null) }} />
     </Callout>
   )
 
@@ -130,20 +161,20 @@ export default function Panel() {
             onChange={value => set(statusFilter, value)}
           />
         </Grid>
-        <Input
-          label="Tickets durchsuchen"
-          labelHidden
-          type="search"
-          placeholder="Titel, Schlüssel, Projekt"
-          value={query}
-          onChange={value => set(searchQuery, value)}
-        />
+        <Row gap="xs" align="center">
+          <Input
+            label="Tickets durchsuchen"
+            labelHidden
+            type="search"
+            placeholder="Titel, Schlüssel, Projekt"
+            value={query}
+            onChange={value => set(searchQuery, value)}
+          />
+          <IconButton icon="refresh" label="Issues neu laden" variant="ghost" onPress={loadBoard} />
+        </Row>
       </Stack>
-      <JiraFilterControls hidden={hiddenByJira} error={jira && 'error' in jira ? jira.error : undefined} />
-      <JiraError result={jira} />
-
-      {unreadableProjects.map(p => (
-        <Callout key={p} tone="danger" icon="error" title={`${p} nicht lesbar, letzter Stand angezeigt`} />
+      {data.unreadable.map(p => (
+        <Callout key={p} tone="danger" icon="error" title={`${p}: Issues nicht lesbar`} />
       ))}
 
       {notice}
@@ -151,12 +182,11 @@ export default function Panel() {
       <WaitingSection waiting={issues.filter(i => i.live === 'waiting').sort(byUrgency)} />
 
       <StatusList visible={visible} showProject={!filtered} />
-      <MissingDocuments count={withoutDocument} />
 
       {unknown.length > 0 && (
         <Collapsible title={`Status prüfen (${unknown.length})`} description="Status, den das Board nicht kennt">
           <List label="Dokumente mit unbekanntem Status">
-            {unknown.map(i => <ListItem key={i.key} icon="warning" title={i.title} description={foldedDescription(i, !filtered, `Status „${i.status}“`)} onPress={open(i)} />)}
+            {unknown.map(i => <ListItem key={issueId(i)} icon="warning" title={i.title} description={foldedDescription(i, !filtered, `Status „${i.status}“`)} onPress={open(i)} />)}
           </List>
         </Collapsible>
       )}
@@ -164,7 +194,7 @@ export default function Panel() {
       {dormant.length > 0 && (
         <Collapsible title={`Ruhend (${dormant.length})`} description={`Ohne Änderung seit ${DORMANT_DAYS} Tagen, erledigt seit ${DONE_DAYS} Tagen`}>
           <List label="Ruhende Dokumente">
-            {dormant.map(i => <ListItem key={i.key} icon="pause" title={i.title} description={foldedDescription(i, !filtered, statusLabel(i.status))} onPress={open(i)} />)}
+            {dormant.map(i => <ListItem key={issueId(i)} icon="pause" title={i.title} description={foldedDescription(i, !filtered, statusLabel(i.status))} onPress={open(i)} />)}
           </List>
         </Collapsible>
       )}

@@ -1,15 +1,19 @@
 # Issue Board
 
-Clickable mock of an Orca sidebar panel for the issue tracker: local issue documents of all Orca projects as a list grouped by status, with a detail view and a Jira filter (current sprint, assigned to me, JQL). It runs on invented data from `src/sample.ts`. Actions only name what the real panel would do. The real panel will read its rows from a worker that calls `bin/i` (see issue #15 for `bin/i query`).
+Orca sidebar panel for the issue tracker: the local issue documents of all Orca projects as a list grouped by status, with a detail view and the agent state of the workspace each issue's branch is checked out in.
 
-Orca transpiles `src/panel.tsx` when the panel loads, so there is no build step: edit, save, and the panel reloads. `orca plugin types .` (also run by `orca plugin dev watch`) writes the editor typings to `.orca/types/`, which `tsconfig.json` extends. Import only `orca` and relative files.
+A trusted worker (`src/worker.ts`) runs `bin/i list --json` in every local Orca project that has `.issues/`, using this repository's `bin/i` when loaded from the working copy, else the newest installed Claude Code plugin. `src/board.ts` joins the rows with Orca's workspaces: a live badge only appears on an exact, unambiguous branch match. Actions (open workspace, open document, jump to agent, resume session) go through the worker. It never writes a document or calls a tracker. The Jira filter returns with `bin/i query` (issue #15).
+
+The worker needs `execution: trusted-worker` and the capabilities `workspace:read`, `agent:read`, `workspace:write` and `agent:launch`, so loading asks for approval: `orca plugin dev load . --json` prints the fingerprint to pass with `--approve`.
+
+Orca transpiles the sources when the panel loads, so there is no build step. `orca plugin types .` (also run by `orca plugin dev watch`) writes the editor typings to `.orca/types/`, which `tsconfig.json` extends. The panel imports only `orca` and relative files; the worker may also import `node:*`.
 
 ## Develop
 
 ```sh
 orca plugin validate .
-orca plugin check .        # renders the panel once and reports errors with file:line
-orca plugin test .         # runs src/panel.test.tsx with orca/testing
+orca plugin check .        # renders the panel once per scenario in src/panel.check.ts
+orca plugin test .         # runs src/*.test.ts(x) with orca/testing
 orca plugin dev watch .    # loads this folder into Orca, prints its logs and reloads; Ctrl-C unloads it
 ```
 
