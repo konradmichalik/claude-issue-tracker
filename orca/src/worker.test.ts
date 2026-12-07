@@ -15,6 +15,10 @@ function tempProject(): string {
   return dir
 }
 
+// The workspace.changed payload: the focused workspace with its branch and terminals.
+const focusOn = (workspaceId: string, branch = 'main', terminals: { id: string }[] = []) =>
+  ({ context: { workspaceId, branch, displayName: workspaceId, terminals } })
+
 function host(projectPath: string, extra: Record<string, unknown> = {}) {
   return mockHost({
     results: {
@@ -48,6 +52,7 @@ test('board.load lists the documents of local projects with .issues and joins th
   assert.equal(issue.project, 'kunde-shop')
   assert.equal(issue.live, 'working')
   assert.deepEqual(issue.progress, { checked: 1, total: 2 })
+  assert.equal(issue.documentPath, '.issues/DEMO-1.md', 'tmpdir is a symlink on macOS, git reports the resolved path')
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })
@@ -110,5 +115,57 @@ test('resuming a session an Orca terminal already runs focuses that terminal', a
   })
   assert.deepEqual(await worker.request('board.act', { kind: 'resume-session', workspaceId: 'w-1', sessionId: 'abc' }), { ok: true })
   assert.deepEqual(focused, [{ terminalId: 't-running' }])
+  await worker.deactivate()
+})
+
+test('created and removed workspaces reload the board, focus changes only when a branch changed', async () => {
+  const worker = await mountWorker(main, { host: host(tempProject()) })
+  const reloads = () => worker.posts.filter(p => p.event === 'board.changed').length
+  await worker.emit('workspace.created', { workspaceId: 'w-2', kind: 'worktree', path: '/sites/x', branch: 'feature/X' })
+  await worker.emit('workspace.removed', { workspaceId: 'w-2', kind: 'worktree', path: '/sites/x' })
+  assert.equal(reloads(), 2)
+  await worker.emit('workspace.changed', focusOn('w-1', 'feature/DEMO-1'))
+  await worker.emit('workspace.changed', focusOn('w-1', 'feature/DEMO-1'))
+  await worker.emit('workspace.changed', { context: null })
+  assert.equal(reloads(), 2, 'the first context and focus or terminal changes do not reload')
+  await worker.emit('workspace.changed', focusOn('w-1', 'feature/DEMO-2'))
+  assert.equal(reloads(), 3, 'a branch switch in a workspace does')
+  await worker.deactivate()
+})
+
+test('focusing a workspace tells the panels its project, terminal changes in the same workspace do not', async () => {
+  const worker = await mountWorker(main, { host: host(tempProject()) })
+  const focus = () => worker.posts.filter(p => p.event === 'board.focus')
+  assert.deepEqual(await worker.request('board.focused'), { projectId: null }, 'nothing focused yet')
+  await worker.emit('workspace.changed', focusOn('w-main'))
+  await worker.emit('workspace.changed', focusOn('w-main', 'main', [{ id: 't-1' }]))
+  assert.deepEqual(focus().map(p => p.payload), [{ projectId: 'p1' }])
+  assert.deepEqual(await worker.request('board.focused'), { projectId: 'p1' }, 'a panel opened later asks for it')
+  await worker.deactivate()
+})
+
+test('a failed workspace lookup does not stick: the next focus on that workspace tries again', async () => {
+  let fail = true
+  const worker = await mountWorker(main, {
+    host: host(tempProject(), {
+      'workspace.list': () => {
+        if (fail) throw hostError('action_failed', 'Orca beschäftigt')
+        return { workspaces: [{ id: 'w-main', kind: 'worktree', name: 'main', projectId: 'p1', path: '/x', branch: 'main', hostId: 'local' }], truncated: false }
+      }
+    })
+  })
+  await worker.emit('workspace.changed', focusOn('w-main'))
+  assert.deepEqual(worker.posts.filter(p => p.event === 'board.focus'), [])
+  fail = false
+  await worker.emit('workspace.changed', focusOn('w-main'))
+  assert.deepEqual(worker.posts.filter(p => p.event === 'board.focus').map(p => p.payload), [{ projectId: 'p1' }])
+  await worker.deactivate()
+})
+
+test('removing the focused workspace forgets its project', async () => {
+  const worker = await mountWorker(main, { host: host(tempProject()) })
+  await worker.emit('workspace.changed', focusOn('w-main'))
+  await worker.emit('workspace.removed', { workspaceId: 'w-main', kind: 'worktree', path: '/x' })
+  assert.deepEqual(await worker.request('board.focused'), { projectId: null })
   await worker.deactivate()
 })

@@ -66,7 +66,7 @@ Then run the relevant `bin/i` subcommand (`status`, `list`, `active`) against lo
 
 ```bash
 orca plugin test .                    # panel, board and worker tests in src/*.test.ts(x)
-orca plugin check .                   # renders the panel once, reports errors with file:line
+orca plugin check .                   # renders the panel once per scenario in src/panel.check.ts
 orca plugin validate .                # manifest
 ```
 

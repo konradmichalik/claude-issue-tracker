@@ -1,66 +1,94 @@
-import { Badge, Button, Callout, Heading, KeyValue, List, ListItem, Row, Stack, Text, set } from 'orca'
+import { Badge, Button, Callout, Collapsible, Heading, KeyValue, List, ListItem, Markdown, Row, Stack, Text, set } from 'orca'
 import type { Issue } from './board'
-import { LIVE, ageText, isWebUrl, openUrl, progressText, run, selectedKey, statusLabel } from './model'
+import { LIVE, ageText, isWebUrl, openUrl, progressText, run, selectedKey, statusLabel, trackerLabel } from './model'
+
+// The source note ("(Quelle: Kommentar 27.11.)") matters in the document, not at a glance.
+const withoutSource = (text: string) => text.replace(/\s*\(Quelle:[^)]*\)\s*$/, '')
 
 function facts(issue: Issue) {
+  const status = statusLabel(issue.status)
   return [
-    { label: 'Schlüssel', value: issue.key, code: true },
-    { label: 'Status', value: statusLabel(issue.status) },
-    issue.trackerStatus && { label: 'Im Tracker', value: issue.trackerStatus },
+    { label: 'Status', value: status },
+    issue.trackerStatus && issue.trackerStatus !== status && { label: 'Im Tracker', value: issue.trackerStatus },
+    { label: 'Tracker', value: trackerLabel(issue.tracker) },
     issue.branch && { label: 'Branch', value: issue.merged ? `${issue.branch} (gemergt)` : issue.branch, tone: issue.merged ? 'success' as const : undefined },
     issue.parent && { label: 'Teil von', value: issue.parent },
     { label: 'Geändert', value: ageText(issue.updated) }
   ].filter(item => !!item)
 }
 
+// Read-only: a requirement is checked off in the document, and only after verification.
 function Requirements({ issue }: { issue: Issue }) {
-  if (!issue.requirements?.length) return null
+  if (!issue.requirements.length) return null
+  const open = issue.requirements.filter(r => !r.checked)
+  const done = issue.requirements.filter(r => r.checked)
+  // Plain bullets: open and done are already separate, a checkbox per line would only repeat that.
+  const bullets = (items: Issue['requirements']) => items.map(r => `- ${withoutSource(r.text)}`).join('\n')
   return (
     <Stack gap="xs">
       <Heading level={3}>Anforderungen <Badge>{progressText(issue.progress) ?? ''}</Badge></Heading>
-      {/* Read-only: a requirement is checked off in the document, and only after verification.
-          KeyValue wraps long text, where a list row would cut it off in the narrow sidebar. */}
-      <KeyValue
-        label="Anforderungen"
-        items={issue.requirements.map(r => ({ label: r.checked ? 'erledigt' : 'offen', value: r.text, tone: r.checked ? 'success' as const : undefined }))}
-      />
+      {open.length > 0 && <Markdown content={bullets(open)} />}
+      {done.length > 0 && (
+        <Collapsible title={`Erledigt (${done.length})`}>
+          <Markdown content={bullets(done)} />
+        </Collapsible>
+      )}
     </Stack>
   )
 }
 
 // The newest session is the one an agent still runs while it works or waits; `unread` means it is done.
 function Sessions({ issue }: { issue: Issue }) {
-  if (!issue.sessions?.length) return null
+  if (!issue.sessions.length) return null
+  const running = issue.live === 'working' || issue.live === 'waiting'
   const newestFirst = [...issue.sessions].reverse()
   return (
-    <Stack gap="xs">
-      <Heading level={3}>Sessions</Heading>
+    <Collapsible title={`Sessions (${issue.sessions.length})`} defaultOpen={running}>
       <List label="Sessions">
         {newestFirst.map((s, index) => {
-          const running = index === 0 && (issue.live === 'working' || issue.live === 'waiting')
-          const target = running ? issue.workspaceId : s.workspaceId
+          const current = index === 0 && running
+          const target = current ? issue.workspaceId : s.workspaceId
           return (
             <ListItem
               key={`${index}-${s.id}`}
-              icon={running ? 'agent' : 'play'}
-              title={`${running ? 'läuft · ' : ''}${s.date} · ${s.id}`}
-              description={`${!target ? 'Kein Orca-Workspace für diesen Branch' : running ? 'Zum Agenten springen' : 'Fortsetzen'} · Branch ${s.branch}`}
+              icon={current ? 'agent' : 'play'}
+              title={`${current ? 'läuft · ' : ''}${s.date} · ${s.id}`}
+              description={`${!target ? 'Kein Orca-Workspace für diesen Branch' : current ? 'Zum Agenten springen' : 'Fortsetzen'} · Branch ${s.branch}`}
               disabled={!target}
-              onPress={target ? run(running ? { kind: 'jump-to-agent', workspaceId: target } : { kind: 'resume-session', workspaceId: target, sessionId: s.id }) : undefined}
+              onPress={target ? run(current ? { kind: 'jump-to-agent', workspaceId: target } : { kind: 'resume-session', workspaceId: target, sessionId: s.id }) : undefined}
             />
           )
         })}
       </List>
-    </Stack>
+    </Collapsible>
   )
 }
 
-function Note({ title, children }: { title: string; children: string }) {
+// Collapsible titles truncate in the narrow sidebar, so a date goes into the body.
+function Folded({ title, date, children }: { title: string; date?: string; children: string }) {
   return (
-    <Stack gap="xs">
-      <Heading level={3}>{title}</Heading>
-      <Text size="sm">{children}</Text>
-    </Stack>
+    <Collapsible title={title}>
+      <Stack gap="xs">
+        {date && <Text size="xs" muted>{date}</Text>}
+        <Text size="sm">{children}</Text>
+      </Stack>
+    </Collapsible>
+  )
+}
+
+function Actions({ issue }: { issue: Issue }) {
+  return (
+    <Row gap="sm" wrap>
+      {issue.workspaceId && (
+        <Button variant="solid" size="sm" tooltip="Workspace in Orca öffnen" onPress={run({ kind: 'open-workspace', workspaceId: issue.workspaceId })}>Workspace</Button>
+      )}
+      {issue.documentWorkspaceId && issue.documentPath && (
+        <Button variant="outline" size="sm" tooltip="Issue-Dokument im Editor öffnen" onPress={run({ kind: 'open-document', workspaceId: issue.documentWorkspaceId, path: issue.documentPath })}>Dokument</Button>
+      )}
+      {isWebUrl(issue.url) && (
+        <Button variant="outline" size="sm" tooltip="Ticket im Browser öffnen" onPress={openUrl(issue.url)}>Ticket</Button>
+      )}
+    </Row>
   )
 }
 
@@ -72,8 +100,8 @@ export function DetailView({ issue }: { issue: Issue }) {
       </Row>
       <Stack gap="xs">
         <Heading level={2}>{issue.title}</Heading>
-        <Row justify="between" align="center" gap="sm" wrap>
-          <Text size="xs" weight="medium">{issue.project}</Text>
+        <Row gap="sm" align="center" wrap>
+          <Text size="xs" weight="medium">{`${issue.project} · ${issue.key}`}</Text>
           {issue.live && <Badge tone={LIVE[issue.live].tone}>{LIVE[issue.live].text}</Badge>}
         </Row>
       </Stack>
@@ -82,23 +110,20 @@ export function DetailView({ issue }: { issue: Issue }) {
           {issue.workspaceId && <Button size="sm" onPress={run({ kind: 'jump-to-agent', workspaceId: issue.workspaceId })}>Zum Agenten springen</Button>}
         </Callout>
       )}
-      <Row gap="sm" wrap>
-        {issue.workspaceId && (
-          <Button variant="solid" size="sm" icon="folder" onPress={run({ kind: 'open-workspace', workspaceId: issue.workspaceId })}>Workspace öffnen</Button>
-        )}
-        {issue.documentWorkspaceId && (
-          <Button variant="outline" size="sm" icon="file-text" onPress={run({ kind: 'open-document', workspaceId: issue.documentWorkspaceId, path: issue.documentPath })}>Dokument öffnen</Button>
-        )}
-        {isWebUrl(issue.url) && (
-          <Button variant="outline" size="sm" icon="open-external" onPress={openUrl(issue.url)}>Im Browser öffnen</Button>
-        )}
-      </Row>
-      <KeyValue label="Stand" items={facts(issue)} />
-      {issue.nextStep && <Note title="Weiter">{issue.nextStep}</Note>}
+      <Actions issue={issue} />
+      {issue.nextStep && (
+        <Stack gap="xs">
+          <Heading level={3}>Weiter</Heading>
+          <Text size="sm">{issue.nextStep}</Text>
+        </Stack>
+      )}
       <Requirements issue={issue} />
-      {issue.finding && <Note title="Letzte Erkenntnis">{issue.finding}</Note>}
-      {issue.comment && <Note title={`Letzter Tracker-Kommentar, ${ageText(issue.comment.date)}`}>{issue.comment.text}</Note>}
-      <Sessions issue={issue} />
+      <KeyValue label="Stand" items={facts(issue)} />
+      <Stack gap="xs">
+        {issue.finding && <Folded title="Letzte Erkenntnis">{issue.finding}</Folded>}
+        {issue.comment && <Folded title="Tracker-Kommentar" date={ageText(issue.comment.date)}>{issue.comment.text}</Folded>}
+        <Sessions issue={issue} />
+      </Stack>
     </Stack>
   )
 }

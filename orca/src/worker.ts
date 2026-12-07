@@ -1,7 +1,7 @@
 // The plugin's worker: reads every local Orca project's `.issues/` through `bin/i list --json` and
 // joins the rows with the workspaces' agent state. It never writes a document or calls a tracker.
 import { execFile } from 'node:child_process'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,13 +38,21 @@ function listProject(bin: string, project: Project): Promise<ProjectResult> {
         if (error) return resolve({ project, error: error.message })
         try {
           const out = JSON.parse(stdout) as { dir: string; issues: Row[] }
-          resolve({ project, rows: out.issues, dir: out.dir })
+          resolve({ project, rows: out.issues, dir: inProjectPath(project.path, out.dir) })
         } catch {
           resolve({ project, error: 'bin/i lieferte kein JSON, die installierte Version kennt list --json vermutlich noch nicht' })
         }
       }
     )
   })
+}
+
+// git reports resolved paths (/private/var for /var on macOS); Orca keeps the path as registered,
+// and the document path is made relative to that.
+function inProjectPath(projectPath: string, dir: string): string {
+  let real: string
+  try { real = realpathSync(projectPath) } catch { return dir }
+  return dir.startsWith(`${real}/`) ? `${projectPath}${dir.slice(real.length)}` : dir
 }
 
 async function inBatches<T, R>(items: T[], size: number, run: (item: T) => Promise<R>): Promise<R[]> {
@@ -100,5 +108,38 @@ export default function activate(orca: OrcaWorkerApi): void {
       return { ok: false, message: (error as Error).message }
     }
   })
-  orca.events.on('agent.status.changed', () => orca.panels.post('board.changed', {}))
+  const branches = new Map<string, string>()
+  let focusedWorkspace: string | null = null
+  let focusedProject: string | null = null
+  const changed = () => orca.panels.post('board.changed', {})
+  orca.events.on('agent.status.changed', changed)
+  orca.events.on('workspace.created', changed)
+  orca.events.on('workspace.removed', ({ workspaceId, workspaceListId }) => {
+    const id = workspaceListId ?? workspaceId
+    branches.delete(id)
+    if (id === focusedWorkspace) { focusedWorkspace = null; focusedProject = null }
+    changed()
+  })
+  orca.panels.handle('board.focused', () => ({ projectId: focusedProject }))
+  // workspace.changed fires on every focus switch and terminal change, and only for the focused
+  // workspace; only a branch switch moves a badge, and each reload runs bin/i in every project.
+  orca.events.on('workspace.changed', async ({ context }) => {
+    if (!context?.workspaceId) return
+    const before = branches.get(context.workspaceId)
+    branches.set(context.workspaceId, context.branch)
+    if (before !== undefined && before !== context.branch) changed()
+    const id = context.workspaceId
+    if (id === focusedWorkspace) return
+    focusedWorkspace = id
+    try {
+      const { workspaces } = await orca.host.call('workspace.list', {})
+      // A quicker later focus change has already answered; this one would be stale.
+      if (focusedWorkspace !== id) return
+      focusedProject = workspaces.find(w => w.id === id)?.projectId ?? null
+      orca.panels.post('board.focus', { projectId: focusedProject })
+    } catch (error) {
+      if (focusedWorkspace === id) focusedWorkspace = null
+      orca.log(`workspace.list after a focus change: ${(error as Error).message}`)
+    }
+  })
 }

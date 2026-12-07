@@ -48,7 +48,8 @@ export interface Issue extends Omit<Row, 'file' | 'sessions'> {
   workspaceId: string | null
   /** `.issues/` lives in the main checkout, so the document opens there. */
   documentWorkspaceId: string | null
-  documentPath: string
+  /** Relative to the main checkout: `editor.open` refuses absolute paths. */
+  documentPath: string | null
 }
 
 export interface Board { issues: Issue[]; unreadable: string[] }
@@ -84,7 +85,7 @@ export function buildBoard(results: ProjectResult[], workspaces: Workspace[]): B
         sessions: sessions.map(s => ({ ...s, workspaceId: onBranch(s.branch)?.id ?? null })),
         workspaceId: (match ?? main)?.id ?? null,
         documentWorkspaceId: main?.id ?? null,
-        documentPath: `${result.dir}/${file}`
+        documentPath: main && result.dir.startsWith(`${main.path}/`) ? `${result.dir.slice(main.path.length + 1)}/${file}` : null
       })
     }
   }

@@ -1,6 +1,6 @@
 // Invented data for the panel tests and `orca plugin check`. The real panel gets its rows from the
 // worker, see src/worker.ts.
-import type { Board, Issue } from './board'
+import type { Board, Issue, Row } from './board'
 
 type SampleIssue = Omit<Partial<Issue>, 'sessions'> & Pick<Issue, 'key' | 'title' | 'project' | 'status' | 'updated'> & { sessions?: Row['sessions'] }
 
@@ -37,10 +37,10 @@ const sample: SampleIssue[] = [
     sessions: [{ date: ago(5), id: '0d93be52', branch: 'feature/GH-88-php84' }, { date: ago(1), id: 'e81a4c07', branch: 'feature/GH-88-php84' }] },
   { key: 'DEMO-398', title: 'Sitemap ohne Archivseiten', project: 'kunde-website', status: 'in-progress', updated: ago(4), progress: { checked: 4, total: 4 }, url: 'https://example.atlassian.net/browse/DEMO-398', merged: true, branch: 'bugfix/DEMO-398-sitemap-archive',
     requirements: ['Archivseiten fehlen in der Sitemap', 'Kategorieseiten bleiben drin', 'Cache wird nach dem Deploy geleert', 'Test für die Ausschlussregel'].map(text => ({ text, checked: true })) },
-  { key: 'refactoring-cache', title: 'Cache-Schicht vereinfachen', project: 'claude-issue-tracker', status: 'in-progress', updated: ago(6), progress: { checked: 0, total: 3 }, nextStep: 'Messung vor dem Umbau' },
+  { key: 'refactoring-cache', title: 'Cache-Schicht vereinfachen', project: 'claude-issue-tracker', status: 'in-progress', tracker: 'none', updated: ago(6), progress: { checked: 0, total: 3 }, nextStep: 'Messung vor dem Umbau' },
   { key: 'DEMO-420', title: 'Import aus dem Altsystem', project: 'kunde-website', status: 'analysis', updated: ago(2), url: 'https://example.atlassian.net/browse/DEMO-420' },
   { key: 'DEMO-405', title: 'Cache-Tags für die News-Liste', project: 'kunde-website', status: 'in-review', updated: ago(0), progress: { checked: 4, total: 4 }, url: 'https://example.atlassian.net/browse/DEMO-405', parent: 'DEMO-380', live: 'unread', sessions: [{ date: ago(0), id: '5f20c8e3', branch: 'feature/DEMO-405-news-cache-tags' }] },
-  { key: 'GH-91', title: 'README überarbeiten', project: 'typo3-ext-demo', status: 'in-review', updated: ago(5), progress: { checked: 2, total: 2 }, url: 'https://github.com/example/typo3-ext-demo/issues/91' },
+  { key: 'GH-91', title: 'README überarbeiten', project: 'typo3-ext-demo', status: 'in-review', trackerStatus: 'Im Review', updated: ago(5), progress: { checked: 2, total: 2 }, url: 'https://github.com/example/typo3-ext-demo/issues/91' },
   { key: 'DEMO-390', title: 'Footer-Links korrigieren', project: 'kunde-shop', status: 'done', updated: ago(3), progress: { checked: 2, total: 2 }, url: 'https://example.atlassian.net/browse/DEMO-390' },
   { key: 'DEMO-377', title: 'Alter Termin-Export', project: 'kunde-shop', status: 'in-umsetzung', updated: ago(40) },
   { key: 'DEMO-301', title: 'Suchindex neu aufbauen', project: 'kunde-website', status: 'in-progress', updated: ago(63) },
@@ -63,7 +63,7 @@ const withDefaults = (issue: SampleIssue): Issue => ({
   merged: false,
   workspaceId: `ws-${issue.key}`,
   documentWorkspaceId: `ws-main-${issue.project}`,
-  documentPath: `/sites/${issue.project}/.issues/${issue.key}.md`,
+  documentPath: `.issues/${issue.key}.md`,
   projectId: `p-${issue.project}`,
   ...issue,
   sessions: (issue.sessions ?? []).map(s => ({ ...s, workspaceId: `ws-${issue.key}` }))

@@ -33,6 +33,18 @@ export const selectedKey = atom<string | null>(null)
 // Keys repeat across projects (the same Jira ticket in two repos), so the project is part of the id.
 export const issueId = (issue: Issue) => `${issue.projectId}/${issue.key}`
 
+// The filter follows the focused workspace; a project without documents falls back to all in the panel.
+export const focusProject = (projectId: string | null) => set(projectFilter, projectId ?? ALL_PROJECTS)
+
+export async function loadFocus(): Promise<void> {
+  try {
+    const { projectId } = await plugin.request('board.focused')
+    if (projectId) focusProject(projectId)
+  } catch {
+    // A failed request (the worker restarting) leaves the filter where it was.
+  }
+}
+
 export async function loadBoard(): Promise<void> {
   try {
     set(board, await plugin.request('board.load'))
@@ -62,6 +74,13 @@ export const openUrl = (url: string) => async () => {
     set(actionError, (error as Error).message)
   }
 }
+
+const TRACKERS: Record<string, string> = { jira: 'Jira', github: 'GitHub', redmine: 'Redmine', none: 'keiner, nur lokal' }
+
+export const trackerLabel = (tracker: string) => TRACKERS[tracker] ?? tracker
+
+// A local document has no ticket: /i:report cannot post for it, so the list says so.
+export const isLocal = (issue: Issue) => issue.tracker === 'none'
 
 export const isKnownStatus = (status: string) => COLUMNS.some(c => c.status === status)
 
@@ -102,9 +121,15 @@ export function matchesSearch(issue: Issue, query: string): boolean {
 
 export function projectOptions(list: Issue[]) {
   const counts = new Map<string, number>()
-  for (const i of list) counts.set(i.project, (counts.get(i.project) || 0) + 1)
+  const names = new Map<string, string>()
+  for (const i of list) {
+    counts.set(i.projectId, (counts.get(i.projectId) || 0) + 1)
+    names.set(i.projectId, i.project)
+  }
   return [
     { value: ALL_PROJECTS, label: 'Alle Projekte' },
-    ...[...counts.keys()].sort().map(p => ({ value: p, label: `${p} (${counts.get(p)})` }))
+    ...[...counts.keys()]
+      .sort((a, b) => (names.get(a) ?? '').localeCompare(names.get(b) ?? ''))
+      .map(id => ({ value: id, label: `${names.get(id)} (${counts.get(id)})` }))
   ]
 }

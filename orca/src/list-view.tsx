@@ -1,6 +1,6 @@
 import { Badge, Heading, List, ListItem, Stack, set } from 'orca'
 import type { Issue } from './board'
-import { LIVE, ageText, issueId, progressText, selectedKey } from './model'
+import { LIVE, ageText, isLocal, issueId, progressText, selectedKey } from './model'
 
 // State comes first because the row icon alone would carry it by shape only, age second because a
 // narrow sidebar truncates the end of the line.
@@ -9,6 +9,7 @@ function description(issue: Issue, showProject: boolean): string {
     issue.live && LIVE[issue.live].text,
     ageText(issue.updated),
     showProject && issue.project,
+    isLocal(issue) && 'lokal',
     issue.key,
     issue.parent && `Teil von ${issue.parent}`,
     progressText(issue.progress),

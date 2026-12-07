@@ -2,7 +2,7 @@
 
 Orca sidebar panel for the issue tracker: the local issue documents of all Orca projects as a list grouped by status, with a detail view and the agent state of the workspace each issue's branch is checked out in.
 
-A trusted worker (`src/worker.ts`) runs `bin/i list --json` in every local Orca project that has `.issues/`, using this repository's `bin/i` when loaded from the working copy, else the newest installed Claude Code plugin. `src/board.ts` joins the rows with Orca's workspaces: a live badge only appears on an exact, unambiguous branch match. Actions (open workspace, open document, jump to agent, resume session) go through the worker. It never writes a document or calls a tracker. The Jira filter returns with `bin/i query` (issue #15).
+A trusted worker (`src/worker.ts`) runs `bin/i list --json` in every local Orca project that has `.issues/`, using this repository's `bin/i` when loaded from the working copy, else the newest installed Claude Code plugin. `src/board.ts` joins the rows with Orca's workspaces: a live badge only appears on an exact, unambiguous branch match. The project filter follows the workspace focused in Orca's sidebar; choosing "Alle Projekte" by hand holds until the focus moves to another workspace or the panel opens again, and "Wartet auf dich" always lists every project. Actions (open workspace, open document, jump to agent, resume session) go through the worker. It never writes a document or calls a tracker. The Jira filter returns with `bin/i query` (issue #15).
 
 The worker needs `execution: trusted-worker` and the capabilities `workspace:read`, `agent:read`, `workspace:write` and `agent:launch`, so loading asks for approval: `orca plugin dev load . --json` prints the fingerprint to pass with `--approve`.
 

@@ -4,11 +4,11 @@ import type { BoardAction } from './protocol'
 import { sampleBoard } from './sample'
 
 // The panel against a stand-in worker that answers with the sample board and records each action.
-async function mountBoard(answer: { ok: boolean; message?: string } = { ok: true }) {
+async function mountBoard(answer: { ok: boolean; message?: string } = { ok: true }, board = sampleBoard) {
   const acts: BoardAction[] = []
   const host = mockHost({
     requests: {
-      'board.load': sampleBoard,
+      'board.load': board,
       'board.act': (action: BoardAction) => { acts.push(action); return answer }
     }
   })
@@ -32,7 +32,7 @@ test('renders without errors or warnings, with waiting section, unknown status a
 
 test('the project filter narrows the list but the waiting section keeps all projects', async () => {
   const { view } = await mountBoard()
-  await view.select({ type: 'Select', label: 'Projekt' }, 'kunde-website')
+  await view.select({ type: 'Select', label: 'Projekt' }, 'p-kunde-website')
   assert.equal(rows(view, WAITING_TITLE).length, 1, 'only the waiting section still names it')
   assert.ok(view.find({ type: 'ListItem', label: 'Cache-Tags für die News-Liste' }), 'ticket from the chosen project stays')
   await view.unmount()
@@ -80,20 +80,32 @@ test('pressing a row opens its details and Back returns to the list', async () =
   await view.unmount()
 })
 
-test('details show requirements as text, sessions and tracker actions', async () => {
+test('details list the open requirements, fold the rest away and offer the tracker', async () => {
   const { view, acts, host } = await mountBoard()
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  const requirements = view.find({ type: 'KeyValue', label: 'Anforderungen' })?.props.items as { label: string; value: string }[]
-  assert.deepEqual(requirements?.[0], { label: 'erledigt', value: 'Rector-Regeln für PHP 8.4 ergänzen', tone: 'success' }, 'checkbox state is spelled out')
-  assert.equal(requirements?.at(-1)?.label, 'offen')
-  assert.ok(view.find({ text: /Rector meldet 12 Stellen/ }), 'latest finding')
-  assert.ok(view.find({ text: /Bitte auch 8.3 weiter unterstützen/ }), 'latest tracker comment')
+  const checklist = String(view.find({ type: 'Markdown' })?.props.content)
+  assert.match(checklist, /^- \S/, 'open requirements are list items')
+  assert.ok(!/Rector-Regeln für PHP 8.4 ergänzen/.test(checklist), 'done ones are not in the open list')
+  assert.ok(view.find({ type: 'Collapsible', label: 'Erledigt (1)' }), 'done ones are folded away')
+  assert.notEqual(view.find({ type: 'Collapsible', label: 'Letzte Erkenntnis' })?.props.defaultOpen, true, 'the latest finding is folded away')
+  await view.toggle({ type: 'Collapsible', label: 'Letzte Erkenntnis' })
+  assert.ok(view.find({ text: /Rector meldet 12 Stellen/ }))
+  await view.toggle({ type: 'Collapsible', label: 'Tracker-Kommentar' })
+  assert.ok(view.find({ text: /Bitte auch 8.3 weiter unterstützen/ }))
   await view.press({ type: 'ListItem', label: /^läuft/ })
-  assert.deepEqual(acts.at(-1), { kind: 'jump-to-agent', workspaceId: 'ws-GH-88' })
+  assert.deepEqual(acts.at(-1), { kind: 'jump-to-agent', workspaceId: 'ws-GH-88' }, 'a running session is shown without unfolding')
   await view.press({ type: 'ListItem', label: /^\d{4}-/ })
   assert.deepEqual(acts.at(-1), { kind: 'resume-session', workspaceId: 'ws-GH-88', sessionId: '0d93be52' })
-  await view.press({ type: 'Button', text: 'Im Browser öffnen' })
+  await view.press({ type: 'Button', text: 'Ticket' })
   assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://github.com/example/typo3-ext-demo/issues/88' }])
+  await view.unmount()
+})
+
+test('the source note of a requirement stays in the document, not in the list', async () => {
+  const board = { ...sampleBoard, issues: sampleBoard.issues.map(i => ({ ...i, requirements: [{ text: 'Logo im Header (Quelle: Kommentar 27.11.)', checked: false }] })) }
+  const { view } = await mountBoard(undefined, board)
+  await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
+  assert.equal(view.find({ type: 'Markdown' })?.props.content, '- Logo im Header')
   await view.unmount()
 })
 
@@ -102,15 +114,16 @@ test('details of a ticket without tracker or sessions leave those parts out', as
   await view.press({ type: 'ListItem', label: 'Cache-Schicht vereinfachen' })
   assert.deepEqual(view.errors, [])
   assert.ok(view.find({ type: 'Heading', text: 'Cache-Schicht vereinfachen' }), 'details are open')
-  assert.ok(view.find({ type: 'Button', text: 'Dokument öffnen' }), 'document action is always there')
-  assert.equal(view.findAll({ type: 'Button', text: 'Im Browser öffnen' }).length, 0)
-  assert.equal(view.findAll({ type: 'Heading', text: 'Sessions' }).length, 0)
+  assert.ok(view.find({ type: 'Button', text: 'Dokument' }), 'the document action is there when the document has a path')
+  assert.equal(view.findAll({ type: 'Button', text: 'Ticket' }).length, 0)
+  assert.equal(view.findAll({ type: 'Collapsible', label: /^Sessions/ }).length, 0)
   await view.unmount()
 })
 
 test('a finished agent is not shown as running in the details', async () => {
   const { view } = await mountBoard()
   await view.press({ type: 'ListItem', label: 'Cache-Tags für die News-Liste' })
+  await view.toggle({ type: 'Collapsible', label: 'Sessions (1)' })
   assert.equal(view.findAll({ type: 'ListItem', label: /^läuft/ }).length, 0, 'unread means the agent is done')
   assert.match(String(view.find({ type: 'ListItem', label: /^\d{4}-/ })?.props.description), /^Fortsetzen/, 'the row says what pressing does')
   await view.unmount()
@@ -130,11 +143,11 @@ test('the status filter narrows the folded sections too and their rows open deta
 test('the detail actions reach the worker with the workspace of the ticket and its document', async () => {
   const { view, acts } = await mountBoard()
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  await view.press({ type: 'Button', text: 'Workspace öffnen' })
-  await view.press({ type: 'Button', text: 'Dokument öffnen' })
+  await view.press({ type: 'Button', text: 'Workspace' })
+  await view.press({ type: 'Button', text: 'Dokument' })
   assert.deepEqual(acts, [
     { kind: 'open-workspace', workspaceId: 'ws-GH-88' },
-    { kind: 'open-document', workspaceId: 'ws-main-typo3-ext-demo', path: '/sites/typo3-ext-demo/.issues/GH-88.md' }
+    { kind: 'open-document', workspaceId: 'ws-main-typo3-ext-demo', path: '.issues/GH-88.md' }
   ])
   await view.unmount()
 })
@@ -142,7 +155,7 @@ test('the detail actions reach the worker with the workspace of the ticket and i
 test('a failed action shows the reason the worker gave', async () => {
   const { view } = await mountBoard({ ok: false, message: 'Session unbekannt' })
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  await view.press({ type: 'Button', text: 'Workspace öffnen' })
+  await view.press({ type: 'Button', text: 'Workspace' })
   assert.ok(view.find({ type: 'Callout', label: 'Session unbekannt' }))
   await view.unmount()
 })
@@ -187,7 +200,7 @@ test('an action whose request fails shows the reason instead of nothing', async 
   const view = await mount(panel, { host })
   await view.settled()
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  await view.press({ type: 'Button', text: 'Workspace öffnen' })
+  await view.press({ type: 'Button', text: 'Workspace' })
   assert.ok(view.find({ type: 'Callout', label: /Worker neu gestartet/ }))
   await view.unmount()
 })
@@ -201,18 +214,82 @@ test('the empty board can be reloaded', async () => {
 
 test('only a web address gets the browser button', async () => {
   const board = { ...sampleBoard, issues: sampleBoard.issues.map(i => ({ ...i, url: 'file:///Applications/Calculator.app' })) }
-  const view = await mount(panel, { host: mockHost({ requests: { 'board.load': board } }) })
-  await view.settled()
+  const { view } = await mountBoard(undefined, board)
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  assert.equal(view.findAll({ type: 'Button', text: 'Im Browser öffnen' }).length, 0)
+  assert.equal(view.findAll({ type: 'Button', text: 'Ticket' }).length, 0)
   await view.unmount()
 })
 
 test('a waiting ticket without a workspace says why its row cannot be pressed', async () => {
   const board = { ...sampleBoard, issues: sampleBoard.issues.map(i => ({ ...i, workspaceId: null })) }
-  const view = await mount(panel, { host: mockHost({ requests: { 'board.load': board } }) })
-  await view.settled()
+  const { view } = await mountBoard(undefined, board)
   const [row] = rows(view, WAITING_TITLE)
   assert.match(String(row.props.description), /^Kein Orca-Workspace/)
+  await view.unmount()
+})
+
+test('the project filter follows the focused workspace, a manual choice holds until the next focus change', async () => {
+  const { view } = await mountBoard()
+  await view.post('board.focus', { projectId: 'p-kunde-website' })
+  assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'p-kunde-website')
+  assert.equal(rows(view, WAITING_TITLE).length, 1, 'the waiting section still lists other projects')
+  await view.select({ type: 'Select', label: 'Projekt' }, 'all')
+  await view.post('board.changed', {})
+  await view.settled()
+  assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'all', 'a reload keeps the manual choice')
+  await view.post('board.focus', { projectId: 'p-typo3-ext-demo' })
+  assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'p-typo3-ext-demo')
+  await view.unmount()
+})
+
+test('a focused project without documents shows all projects, an open detail view stays open', async () => {
+  const { view } = await mountBoard()
+  await view.post('board.focus', { projectId: 'p-ohne-issues' })
+  assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'all')
+  await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
+  await view.post('board.focus', { projectId: 'p-kunde-website' })
+  assert.ok(view.find({ type: 'Heading', text: 'PHP 8.4 Kompatibilität' }), 'details stay open')
+  await view.unmount()
+})
+
+test('a panel opened after the focus change starts filtered to the focused project', async () => {
+  const host = mockHost({ requests: { 'board.load': sampleBoard, 'board.focused': { projectId: 'p-kunde-shop' } } })
+  const view = await mount(panel, { host })
+  await view.settled()
+  assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'p-kunde-shop')
+  await view.unmount()
+})
+
+test('a document without a tracker is marked local in the list, a tracker document is not', async () => {
+  const { view } = await mountBoard()
+  assert.match(String(view.find({ type: 'ListItem', label: 'Cache-Schicht vereinfachen' })?.props.description), /· lokal · refactoring-cache/)
+  assert.ok(!/lokal/.test(String(view.find({ type: 'ListItem', label: 'Import aus dem Altsystem' })?.props.description)))
+  await view.unmount()
+})
+
+test('the details name the tracker, or say the document is local only', async () => {
+  const { view } = await mountBoard()
+  const trackerOf = async (title: string) => {
+    await view.press({ type: 'ListItem', label: title })
+    const items = view.find({ type: 'KeyValue', label: 'Stand' })?.props.items as { label: string; value: string }[]
+    await view.press({ type: 'Button', text: 'Zurück zur Liste' })
+    return items.find(i => i.label === 'Tracker')?.value
+  }
+  assert.equal(await trackerOf('Import aus dem Altsystem'), 'Jira')
+  assert.equal(await trackerOf('PHP 8.4 Kompatibilität'), 'GitHub')
+  assert.equal(await trackerOf('Cache-Schicht vereinfachen'), 'keiner, nur lokal')
+  await view.unmount()
+})
+
+test('a tracker status that differs from the document gets its own row, an equal one none', async () => {
+  const { view } = await mountBoard()
+  const rowsOf = async (title: string) => {
+    await view.press({ type: 'ListItem', label: title })
+    const items = view.find({ type: 'KeyValue', label: 'Stand' })?.props.items as { label: string; value: string }[]
+    await view.press({ type: 'Button', text: 'Zurück zur Liste' })
+    return items.filter(i => i.label === 'Im Tracker').map(i => i.value)
+  }
+  assert.deepEqual(await rowsOf('PHP 8.4 Kompatibilität'), ['open'])
+  assert.deepEqual(await rowsOf('README überarbeiten'), [])
   await view.unmount()
 })

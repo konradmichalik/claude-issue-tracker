@@ -7,7 +7,7 @@ import { DetailView } from './detail-view'
 import { StatusSection } from './list-view'
 import {
   ALL_PROJECTS, ALL_STATUSES, COLUMNS, DONE_DAYS, DORMANT_DAYS, actionError, board, byUrgency, isDormant, isKnownStatus,
-  issueId, loadBoard, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
+  focusProject, issueId, loadBoard, loadFocus, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
   statusLabel
 } from './model'
 
@@ -21,7 +21,8 @@ export function setup(ctx: PanelContext): void {
     timer = setTimeout(() => { timer = null; void loadBoard() }, RELOAD_DELAY_MS)
   }))
   ctx.subscriptions.push({ dispose: () => { if (timer) clearTimeout(timer) } })
-  void loadBoard()
+  ctx.subscriptions.push(plugin.on('board.focus', ({ projectId }) => focusProject(projectId)))
+  void loadBoard().then(loadFocus)
 }
 
 // Listed across all projects: a project filter must never hide that Claude is waiting somewhere.
@@ -111,7 +112,7 @@ export default function Panel() {
   // A remembered project whose documents are gone would otherwise empty the list without a reason.
   const project = options.some(o => o.value === stored) ? stored : ALL_PROJECTS
   const filtered = project !== ALL_PROJECTS
-  const shown = issues.filter(i => (!filtered || i.project === project) && matchesSearch(i, query))
+  const shown = issues.filter(i => (!filtered || i.projectId === project) && matchesSearch(i, query))
   const matchesStatus = (i: Issue) => status === ALL_STATUSES || i.status === status
   const active = shown.filter(i => isKnownStatus(i.status) && !isDormant(i))
   const visible = active.filter(matchesStatus)

@@ -17,7 +17,7 @@ test('a document whose branch is checked out in a workspace of its project takes
   assert.equal(issue.live, 'waiting', 'permission means the agent needs a person')
   assert.equal(issue.workspaceId, 'w-1')
   assert.equal(issue.project, 'kunde-shop')
-  assert.equal(issue.documentPath, '/sites/kunde-shop/.issues/DEMO-1.md')
+  assert.equal(issue.documentPath, '.issues/DEMO-1.md', 'editor.open takes a path inside the workspace')
   assert.equal(issue.documentWorkspaceId, 'w-main', 'the document lives in the main checkout')
 })
 
@@ -78,4 +78,9 @@ test('without a workspace at the project path the document has no workspace inst
 
 test('an issue carries the project id, since two projects can share a name', () => {
   assert.equal(buildBoard([{ project, rows: [row()], dir: '' }], [main]).issues[0].projectId, 'p1')
+})
+
+test('a document outside the main checkout has no path to open', () => {
+  const [issue] = buildBoard([{ project, rows: [row()], dir: '/elsewhere/.issues' }], [main]).issues
+  assert.equal(issue.documentPath, null)
 })
