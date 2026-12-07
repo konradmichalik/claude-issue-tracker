@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { buildBoard, type Project, type ProjectResult, type Row, type Workspace } from './board'
-import type { BoardAction } from './protocol'
+import type { BoardAction, SessionAgent } from './protocol'
 
 const TIMEOUT_MS = 5000
 const PARALLEL = 4
@@ -88,17 +88,36 @@ async function resume(orca: OrcaWorkerApi, workspaceId: string, sessionId: strin
   if (!started) await orca.host.call('terminal.focus', { terminalId })
 }
 
+// A workspace removed meanwhile is skipped: its sessions then show as not open.
+async function sessionAgents(orca: OrcaWorkerApi, workspaceIds: string[]): Promise<SessionAgent[]> {
+  const lists = await Promise.all(workspaceIds.map(async workspaceId => {
+    try {
+      const { agents } = await orca.host.call('agents.list', { workspaceId })
+      return agents.flatMap(a => (a.terminalId ? [{ workspaceId, terminalId: a.terminalId, state: a.state, sessionId: a.sessionId ?? null }] : []))
+    } catch {
+      return []
+    }
+  }))
+  return lists.flat()
+}
+
 async function act(orca: OrcaWorkerApi, action: BoardAction) {
   switch (action.kind) {
     case 'open-workspace': return orca.host.call('workspace.open', { workspaceId: action.workspaceId })
     case 'open-document': return orca.host.call('editor.open', { workspaceId: action.workspaceId, path: action.path })
     case 'jump-to-agent': return jumpToAgent(orca, action.workspaceId)
     case 'resume-session': return resume(orca, action.workspaceId, action.sessionId)
+    case 'focus-terminal': {
+      const { focused } = await orca.host.call('terminal.focus', { terminalId: action.terminalId })
+      if (!focused) throw new Error('Das Terminal ließ sich nicht in den Vordergrund holen.')
+      return
+    }
   }
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('board.load', () => loadBoard(orca))
+  orca.panels.handle('board.sessions', async ({ workspaceIds }) => ({ agents: await sessionAgents(orca, workspaceIds) }))
   orca.panels.handle('board.act', async action => {
     try {
       await act(orca, action)

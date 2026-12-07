@@ -7,7 +7,7 @@ import { DetailView } from './detail-view'
 import { StatusSection } from './list-view'
 import {
   ALL_PROJECTS, ALL_STATUSES, COLUMNS, DONE_DAYS, DORMANT_DAYS, actionError, board, byUrgency, isDormant, isKnownStatus,
-  focusProject, issueId, loadBoard, loadFocus, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
+  focusProject, issueId, loadBoard, selectIssue, loadFocus, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
   statusLabel
 } from './model'
 
@@ -53,7 +53,7 @@ const resetFilters = () => {
   set(searchQuery, '')
 }
 
-const open = (issue: Issue) => () => set(selectedKey, issueId(issue))
+const open = (issue: Issue) => () => selectIssue(issue)
 
 const foldedDescription = (issue: Issue, showProject: boolean, state: string) =>
   [showProject && issue.project, issue.key, state].filter(Boolean).join(' · ')

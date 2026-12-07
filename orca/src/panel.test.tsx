@@ -1,21 +1,26 @@
 import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
-import type { BoardAction } from './protocol'
+import type { BoardAction, SessionAgent } from './protocol'
 import { sampleBoard } from './sample'
+import { selectIssue } from './model'
 
 // The panel against a stand-in worker that answers with the sample board and records each action.
-async function mountBoard(answer: { ok: boolean; message?: string } = { ok: true }, board = sampleBoard) {
+async function mountBoard(answer: { ok: boolean; message?: string } = { ok: true }, board = sampleBoard, agents: SessionAgent[] = []) {
   const acts: BoardAction[] = []
+  const asked: unknown[] = []
   const host = mockHost({
     requests: {
       'board.load': board,
-      'board.act': (action: BoardAction) => { acts.push(action); return answer }
+      'board.act': (action: BoardAction) => { acts.push(action); return answer },
+      'board.sessions': (input: unknown) => { asked.push(input); return { agents } }
     }
   })
   const view = await mount(panel, { host })
   await view.settled()
-  return { view, acts, host }
+  return { view, acts, host, asked }
 }
+
+const agent = (sessionId: string, state: SessionAgent['state'], terminalId = 't-gh'): SessionAgent => ({ workspaceId: 'ws-GH-88', terminalId, state, sessionId })
 
 const WAITING_TITLE = 'Formular-Validierung im Checkout'
 const rows = (view: Awaited<ReturnType<typeof mount>>, label: string) => view.findAll({ type: 'ListItem', label })
@@ -81,7 +86,7 @@ test('pressing a row opens its details and Back returns to the list', async () =
 })
 
 test('details list the open requirements, fold the rest away and offer the tracker', async () => {
-  const { view, acts, host } = await mountBoard()
+  const { view, acts, host } = await mountBoard(undefined, sampleBoard, [agent('e81a4c07-5d1e-4a8b-9c3f-0123456789ab', 'working')])
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
   const checklist = String(view.find({ type: 'Markdown' })?.props.content)
   assert.match(checklist, /^- \S/, 'open requirements are list items')
@@ -92,9 +97,10 @@ test('details list the open requirements, fold the rest away and offer the track
   assert.ok(view.find({ text: /Rector meldet 12 Stellen/ }))
   await view.toggle({ type: 'Collapsible', label: 'Tracker-Kommentar' })
   assert.ok(view.find({ text: /Bitte auch 8.3 weiter unterstützen/ }))
-  await view.press({ type: 'ListItem', label: /^läuft/ })
-  assert.deepEqual(acts.at(-1), { kind: 'jump-to-agent', workspaceId: 'ws-GH-88' }, 'a running session is shown without unfolding')
-  await view.press({ type: 'ListItem', label: /^\d{4}-/ })
+  assert.match(String(view.find({ type: 'ListItem', label: /e81a4c07/ })?.props.title), /^Arbeitet · /, 'a working session is shown without unfolding, its id matched by prefix, state first')
+  await view.press({ type: 'ListItem', label: /e81a4c07/ })
+  assert.deepEqual(acts.at(-1), { kind: 'focus-terminal', terminalId: 't-gh' }, 'a session with a terminal jumps to exactly that terminal')
+  await view.press({ type: 'ListItem', label: /0d93be52/ })
   assert.deepEqual(acts.at(-1), { kind: 'resume-session', workspaceId: 'ws-GH-88', sessionId: '0d93be52' })
   await view.press({ type: 'Button', text: 'Ticket' })
   assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://github.com/example/typo3-ext-demo/issues/88' }])
@@ -120,12 +126,65 @@ test('details of a ticket without tracker or sessions leave those parts out', as
   await view.unmount()
 })
 
-test('a finished agent is not shown as running in the details', async () => {
+test('a session no Orca terminal runs offers to resume it', async () => {
   const { view } = await mountBoard()
   await view.press({ type: 'ListItem', label: 'Cache-Tags für die News-Liste' })
   await view.toggle({ type: 'Collapsible', label: 'Sessions (1)' })
-  assert.equal(view.findAll({ type: 'ListItem', label: /^läuft/ }).length, 0, 'unread means the agent is done')
-  assert.match(String(view.find({ type: 'ListItem', label: /^\d{4}-/ })?.props.description), /^Fortsetzen/, 'the row says what pressing does')
+  const row = view.find({ type: 'ListItem', label: /5f20c8e3/ })
+  assert.match(String(row?.props.title), /^Nicht offen · /)
+  assert.match(String(row?.props.description), /^Fortsetzen · /, 'the row says what pressing does')
+  await view.unmount()
+})
+
+test('an agent of the same session in another workspace, or a too short id, does not count', async () => {
+  const board = { ...sampleBoard, issues: sampleBoard.issues.map(i => i.key === 'GH-88' ? { ...i, live: undefined, sessions: [{ ...i.sessions[0], id: '' }, i.sessions[1]] } : i) }
+  const elsewhere = { ...agent('e81a4c07-2222', 'working', 't-x'), workspaceId: 'ws-other' }
+  const { view } = await mountBoard(undefined, JSON.parse(JSON.stringify(board)), [elsewhere, agent('0d93be52-1111', 'working', 't-y')])
+  await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
+  await view.toggle({ type: 'Collapsible', label: 'Sessions (2)' })
+  const titles = view.findAll({ type: 'ListItem', label: /· \d{4}-/ }).map(r => String(r.props.title))
+  assert.ok(titles.every(t => t.startsWith('Nicht offen')), titles.join(' | '))
+  await view.unmount()
+})
+
+test('a running agent Orca reports without a session id is reached, never resumed again', async () => {
+  const { view, acts } = await mountBoard(undefined, sampleBoard, [{ ...agent('', 'working', 't-anon'), sessionId: null }])
+  await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
+  const newest = view.find({ type: 'ListItem', label: /e81a4c07/ })
+  assert.match(String(newest?.props.title), /^Agent läuft · /)
+  await view.press({ type: 'ListItem', label: /e81a4c07/ })
+  assert.deepEqual(acts.at(-1), { kind: 'jump-to-agent', workspaceId: 'ws-GH-88' })
+  await view.unmount()
+})
+
+test('the newest session offers to resume when every agent in the workspace has its own session', async () => {
+  const { view, acts } = await mountBoard(undefined, sampleBoard, [agent('ffffffff-other', 'working', 't-other')])
+  await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
+  await view.press({ type: 'ListItem', label: /e81a4c07/ })
+  assert.deepEqual(acts.at(-1), { kind: 'resume-session', workspaceId: 'ws-GH-88', sessionId: 'e81a4c07' })
+  await view.unmount()
+})
+
+test('a late answer for an issue no longer open does not replace the sessions of the open one', async () => {
+  let release: () => void = () => {}
+  const host = mockHost({
+    requests: {
+      'board.load': sampleBoard,
+      'board.sessions': (input: { workspaceIds: string[] }) => input.workspaceIds.includes('ws-GH-88')
+        ? new Promise(resolve => { release = () => resolve({ agents: [agent('e81a4c07-2222', 'working')] }) })
+        : { agents: [{ workspaceId: 'ws-DEMO-405', terminalId: 't-demo', state: 'working', sessionId: '5f20c8e3-3333' }] }
+    }
+  })
+  const view = await mount(panel, { host })
+  await view.settled()
+  const issue = (key: string) => sampleBoard.issues.find(i => i.key === key)!
+  selectIssue(issue('GH-88'))
+  selectIssue(issue('DEMO-405'))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  release()
+  await view.settled()
+  await view.toggle({ type: 'Collapsible', label: 'Sessions (1)' })
+  assert.match(String(view.find({ type: 'ListItem', label: /5f20c8e3/ })?.props.title), /^Arbeitet · /, 'the answer for GH-88 came last but does not erase this agent')
   await view.unmount()
 })
 
@@ -327,5 +386,17 @@ test('complete requirements count in green, open ones stay neutral', async () =>
   await view.press({ type: 'Button', text: 'Zurück zur Liste' })
   await view.press({ type: 'ListItem', label: 'Sitemap ohne Archivseiten' })
   assert.equal(view.find({ type: 'Badge', text: '4 von 4' })?.props.tone, 'success')
+  await view.unmount()
+})
+
+test('each session shows its own agent state, asked only for the workspaces of its sessions', async () => {
+  const { view, asked } = await mountBoard(undefined, sampleBoard, [agent('0d93be52-1111', 'blocked', 't-old'), agent('e81a4c07-2222', 'done', 't-new')])
+  await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
+  await view.settled()
+  assert.deepEqual(asked.at(-1), { workspaceIds: ['ws-GH-88'] })
+  const titleOf = (id: RegExp) => String(view.find({ type: 'ListItem', label: id })?.props.title)
+  assert.match(titleOf(/0d93be52/), /^Wartet auf dich · /)
+  assert.match(titleOf(/e81a4c07/), /^Fertig · /)
+  assert.equal(view.find({ type: 'ListItem', label: /0d93be52/ })?.props.icon, 'bell')
   await view.unmount()
 })

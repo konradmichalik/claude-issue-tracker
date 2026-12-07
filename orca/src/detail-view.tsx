@@ -1,6 +1,7 @@
-import { Badge, Button, Callout, Collapsible, Heading, KeyValue, List, ListItem, Markdown, Row, Stack, Text, set } from 'orca'
+import { Badge, Button, Callout, Collapsible, Heading, KeyValue, List, ListItem, Markdown, Row, Skeleton, Stack, Text, read, set, type IconName } from 'orca'
 import type { Issue } from './board'
-import { LIVE, ageText, isWebUrl, openUrl, progressText, run, selectedKey, statusLabel, trackerLabel } from './model'
+import { LIVE, ageText, isWebUrl, openUrl, progressText, run, selectedKey, sessionAgents, sessionState, statusLabel, trackerLabel, type SessionState } from './model'
+import type { BoardAction } from './protocol'
 
 // The source note ("(Quelle: Kommentar 27.11.)") matters in the document, not at a glance.
 const withoutSource = (text: string) => text.replace(/\s*\(Quelle:[^)]*\)\s*$/, '')
@@ -37,25 +38,49 @@ function Requirements({ issue }: { issue: Issue }) {
   )
 }
 
-// The newest session is the one an agent still runs while it works or waits; `unread` means it is done.
+const SESSION: Record<SessionState, { icon: IconName; state: string; action: string }> = {
+  working: { icon: 'agent', state: 'Arbeitet', action: 'Zum Terminal' },
+  waiting: { icon: 'bell', state: 'Wartet auf dich', action: 'Zum Terminal' },
+  done: { icon: 'terminal', state: 'Fertig', action: 'Zum Terminal' },
+  closed: { icon: 'play', state: 'Nicht offen', action: 'Fortsetzen' }
+}
+
+// Each session carries its own agent state: a running one focuses its terminal, a closed one resumes.
 function Sessions({ issue }: { issue: Issue }) {
   if (!issue.sessions.length) return null
+  const agents = read(sessionAgents)
+  // `live` is known at once, the agents arrive a round trip later and defaultOpen is read only on mount.
   const running = issue.live === 'working' || issue.live === 'waiting'
-  const newestFirst = [...issue.sessions].reverse()
+  // Until the agents answer, a row would offer to resume a session that may still run.
+  if (!agents) {
+    return (
+      <Collapsible title={`Sessions (${issue.sessions.length})`} defaultOpen={running}>
+        <Skeleton shape="text" lines={issue.sessions.length} label="Sessions werden geladen" />
+      </Collapsible>
+    )
+  }
+  const rows = [...issue.sessions].reverse().map(s => ({ session: s, ...sessionState(s, agents) }))
   return (
     <Collapsible title={`Sessions (${issue.sessions.length})`} defaultOpen={running}>
       <List label="Sessions">
-        {newestFirst.map((s, index) => {
-          const current = index === 0 && running
-          const target = current ? issue.workspaceId : s.workspaceId
+        {rows.map(({ session: s, state, terminalId }, index) => {
+          // An agent Orca reports without a session id may be this one: never resume it a second time.
+          const unmatched = index === 0 && state === 'closed' && !!issue.workspaceId &&
+            agents.some(a => a.workspaceId === issue.workspaceId && !a.sessionId && a.state !== 'done')
+          const action: BoardAction | null = terminalId
+            ? { kind: 'focus-terminal', terminalId }
+            : unmatched ? { kind: 'jump-to-agent', workspaceId: issue.workspaceId! }
+              : s.workspaceId ? { kind: 'resume-session', workspaceId: s.workspaceId, sessionId: s.id } : null
+          const label = unmatched ? 'Agent läuft' : SESSION[state].state
+          const hint = unmatched ? 'Zum Agenten' : action ? SESSION[state].action : 'Kein Orca-Workspace für diesen Branch'
           return (
             <ListItem
               key={`${index}-${s.id}`}
-              icon={current ? 'agent' : 'play'}
-              title={`${current ? 'läuft · ' : ''}${s.date} · ${s.id}`}
-              description={`${!target ? 'Kein Orca-Workspace für diesen Branch' : current ? 'Zum Agenten springen' : 'Fortsetzen'} · Branch ${s.branch}`}
-              disabled={!target}
-              onPress={target ? run(current ? { kind: 'jump-to-agent', workspaceId: target } : { kind: 'resume-session', workspaceId: target, sessionId: s.id }) : undefined}
+              icon={unmatched ? 'agent' : SESSION[state].icon}
+              title={`${label} · ${s.date} · ${s.id}`}
+              description={`${hint} · Branch ${s.branch}`}
+              disabled={!action}
+              onPress={action ? run(action) : undefined}
             />
           )
         })}

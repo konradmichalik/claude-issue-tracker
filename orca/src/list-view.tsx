@@ -1,6 +1,6 @@
-import { Badge, Heading, List, ListItem, Stack, set } from 'orca'
+import { Badge, Heading, List, ListItem, Stack } from 'orca'
 import type { Issue } from './board'
-import { COLUMNS, LIVE, ageText, isLocal, issueId, progressText, selectedKey } from './model'
+import { COLUMNS, LIVE, ageText, isLocal, issueId, progressText, selectIssue } from './model'
 
 // State comes first because the row icon alone would carry it by shape only, age second because a
 // narrow sidebar truncates the end of the line.
@@ -29,7 +29,7 @@ export function StatusSection({ column, issues, showProject }: { column: (typeof
             icon={issue.live ? LIVE[issue.live].icon : column.icon}
             title={issue.title}
             description={description(issue, showProject)}
-            onPress={() => set(selectedKey, issueId(issue))}
+            onPress={() => selectIssue(issue)}
           />
         ))}
       </List>

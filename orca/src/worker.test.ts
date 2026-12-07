@@ -169,3 +169,41 @@ test('removing the focused workspace forgets its project', async () => {
   assert.deepEqual(await worker.request('board.focused'), { projectId: null })
   await worker.deactivate()
 })
+
+test('board.sessions reports the agents with a terminal in the asked workspaces, with or without session', async () => {
+  const worker = await mountWorker(main, {
+    host: host(tempProject(), {
+      'agents.list': (params: { workspaceId: string }) => {
+        if (params.workspaceId === 'w-gone') throw hostError('action_failed', 'Workspace weg')
+        return { agents: [
+          { terminalId: 't-1', title: null, agent: 'claude', state: 'working', stateStartedAt: 0, sessionId: 's-1' },
+          { terminalId: 't-2', title: null, agent: 'claude', state: 'done', stateStartedAt: 0, sessionId: null },
+          { terminalId: null, title: null, agent: 'claude', state: 'done', stateStartedAt: 0, sessionId: 's-3' }
+        ] }
+      }
+    })
+  })
+  const { agents } = await worker.request('board.sessions', { workspaceIds: ['w-1', 'w-gone'] })
+  assert.deepEqual(agents, [
+    { workspaceId: 'w-1', terminalId: 't-1', state: 'working', sessionId: 's-1' },
+    { workspaceId: 'w-1', terminalId: 't-2', state: 'done', sessionId: null }
+  ], 'a workspace that fails is skipped')
+  await worker.deactivate()
+})
+
+test('focus-terminal focuses exactly that terminal', async () => {
+  const focused: unknown[] = []
+  const worker = await mountWorker(main, {
+    host: host(tempProject(), { 'terminal.focus': (params: unknown) => { focused.push(params); return { focused: true } } })
+  })
+  assert.deepEqual(await worker.request('board.act', { kind: 'focus-terminal', terminalId: 't-9' }), { ok: true })
+  assert.deepEqual(focused, [{ terminalId: 't-9' }])
+  await worker.deactivate()
+})
+
+test('focus-terminal says so when Orca could not bring the terminal forward', async () => {
+  const worker = await mountWorker(main, { host: host(tempProject(), { 'terminal.focus': () => ({ focused: false }) }) })
+  const answer = await worker.request('board.act', { kind: 'focus-terminal', terminalId: 't-9' })
+  assert.equal(answer.ok, false)
+  await worker.deactivate()
+})

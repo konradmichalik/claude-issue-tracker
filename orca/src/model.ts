@@ -1,6 +1,6 @@
-import { atom, host, plugin, set, type IconName, type Tone } from 'orca'
-import type { Board, Issue, Live, Status } from './board'
-import type { BoardAction } from './protocol'
+import { atom, host, plugin, read, set, type IconName, type Tone } from 'orca'
+import type { Board, Issue, Live, Session, Status } from './board'
+import type { BoardAction, SessionAgent } from './protocol'
 
 export const DORMANT_DAYS = 14
 export const DONE_DAYS = 7
@@ -31,6 +31,8 @@ export const projectFilter = atom('projectFilter', ALL_PROJECTS)
 export const statusFilter = atom('statusFilter', ALL_STATUSES)
 export const searchQuery = atom('')
 export const selectedKey = atom<string | null>(null)
+/** null until the open issue's agents have answered. */
+export const sessionAgents = atom<SessionAgent[] | null>(null)
 
 // Keys repeat across projects (the same Jira ticket in two repos), so the project is part of the id.
 export const issueId = (issue: Issue) => `${issue.projectId}/${issue.key}`
@@ -47,13 +49,48 @@ export async function loadFocus(): Promise<void> {
   }
 }
 
+// Asked only for the open issue: one agents.list per workspace its sessions ran in. A late answer
+// for an issue no longer open is dropped. A failed reload keeps the last known state; a failed first
+// request shows the sessions as not open, and resuming a running one only focuses its terminal.
+export async function loadSessions(issue: Issue): Promise<void> {
+  const id = issueId(issue)
+  const workspaceIds = [...new Set(issue.sessions.map(s => s.workspaceId).filter((ws): ws is string => !!ws))]
+  let agents: SessionAgent[] = []
+  try {
+    if (workspaceIds.length) agents = (await plugin.request('board.sessions', { workspaceIds })).agents
+  } catch {
+    if (read(sessionAgents) !== null) return
+  }
+  if (read(selectedKey) === id) set(sessionAgents, agents)
+}
+
+export function selectIssue(issue: Issue): void {
+  set(sessionAgents, null)
+  set(selectedKey, issueId(issue))
+  void loadSessions(issue)
+}
+
 export async function loadBoard(): Promise<void> {
   try {
-    set(board, await plugin.request('board.load'))
+    const loaded = await plugin.request('board.load')
+    set(board, loaded)
     set(loadError, null)
+    const selected = loaded.issues.find(i => issueId(i) === read(selectedKey))
+    if (selected) await loadSessions(selected)
   } catch (error) {
     set(loadError, (error as Error).message)
   }
+}
+
+export type SessionState = 'working' | 'waiting' | 'done' | 'closed'
+
+// Older documents keep only the first 8 characters of a session id, so a prefix counts as a match.
+export function sessionState(session: Session, agents: SessionAgent[]): { state: SessionState; terminalId: string | null } {
+  const agent = agents.find(a => a.workspaceId === session.workspaceId && a.sessionId &&
+    (a.sessionId === session.id || (session.id.length >= 8 && a.sessionId.startsWith(session.id))))
+  if (!agent) return { state: 'closed', terminalId: null }
+  const state = agent.state === 'blocked' || agent.state === 'waiting' ? 'waiting' : agent.state
+  return { state, terminalId: agent.terminalId }
 }
 
 export const run = (action: BoardAction) => async () => {
