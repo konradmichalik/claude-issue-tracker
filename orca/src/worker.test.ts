@@ -1,5 +1,5 @@
 // Runs the worker over a mock host, with the real bin/i of this repository against a temp project.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
@@ -205,5 +205,28 @@ test('focus-terminal says so when Orca could not bring the terminal forward', as
   const worker = await mountWorker(main, { host: host(tempProject(), { 'terminal.focus': () => ({ focused: false }) }) })
   const answer = await worker.request('board.act', { kind: 'focus-terminal', terminalId: 't-9' })
   assert.equal(answer.ok, false)
+  await worker.deactivate()
+})
+
+test('board.tracker runs bin/i query in the project and names its main workspace', async () => {
+  const project = tempProject()
+  const fakeBin = mkdtempSync(join(tmpdir(), 'fake-jira-'))
+  writeFileSync(join(fakeBin, 'jira'), '#!/bin/sh\necho \'[{"key":"DEMO-7","fields":{"summary":"Im Sprint","status":{"name":"Offen"}}}]\'\n')
+  chmodSync(join(fakeBin, 'jira'), 0o755)
+  const path = process.env.PATH
+  process.env.PATH = `${fakeBin}:${path}`
+  try {
+    const worker = await mountWorker(main, { host: host(project) })
+    const answer = await worker.request('board.tracker', { projectId: 'p1' })
+    assert.deepEqual(answer, { tickets: [{ key: 'DEMO-7', title: 'Im Sprint', status: 'Offen', url: null }], failed: [], truncated: false, workspaceId: 'w-main' })
+    await worker.deactivate()
+  } finally {
+    process.env.PATH = path
+  }
+})
+
+test('board.tracker refuses a project Orca does not list', async () => {
+  const worker = await mountWorker(main, { host: host(tempProject()) })
+  await assert.rejects(worker.request('board.tracker', { projectId: 'nope' }))
   await worker.deactivate()
 })

@@ -1,5 +1,6 @@
 // The plugin's worker: reads every local Orca project's `.issues/` through `bin/i list --json` and
-// joins the rows with the workspaces' agent state. It never writes a document or calls a tracker.
+// joins the rows with the workspaces' agent state. It never writes a document; the only tracker
+// access is the read-only `bin/i query` for the project the panel asks about.
 import { execFile } from 'node:child_process'
 import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -7,9 +8,12 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { buildBoard, type Project, type ProjectResult, type Row, type Workspace } from './board'
-import type { BoardAction, SessionAgent } from './protocol'
+import type { BoardAction, SessionAgent, TrackerAnswer } from './protocol'
 
 const TIMEOUT_MS = 5000
+// bin/i query asks the tracker projects one after another, each with its own 30 s limit. The panel
+// waits at most 120 s (Orca's maximum), so the query stops shortly before.
+const QUERY_TIMEOUT_MS = 110000
 const PARALLEL = 4
 
 // This repository's own bin/i while the plugin is loaded from the working copy, else the newest
@@ -28,23 +32,57 @@ function findBin(): string | null {
 
 // Orca may run the worker on Electron's Node; ELECTRON_RUN_AS_NODE makes that binary behave as
 // node and is ignored by a plain node.
-function listProject(bin: string, project: Project): Promise<ProjectResult> {
-  return new Promise(resolve => {
+function runBin(bin: string, args: string[], cwd: string, timeout: number): Promise<string> {
+  return new Promise((resolve, reject) => {
     execFile(
       process.execPath,
-      [bin, 'list', '--json'],
-      { cwd: project.path, timeout: TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } },
-      (error, stdout) => {
-        if (error) return resolve({ project, error: error.message })
-        try {
-          const out = JSON.parse(stdout) as { dir: string; issues: Row[] }
-          resolve({ project, rows: out.issues, dir: inProjectPath(project.path, out.dir) })
-        } catch {
-          resolve({ project, error: 'bin/i lieferte kein JSON, die installierte Version kennt list --json vermutlich noch nicht' })
-        }
-      }
+      [bin, ...args],
+      { cwd, timeout, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } },
+      (error, stdout) => (error ? reject(error) : resolve(stdout))
     )
   })
+}
+
+async function listProject(bin: string, project: Project): Promise<ProjectResult> {
+  let stdout: string
+  try {
+    stdout = await runBin(bin, ['list', '--json'], project.path, TIMEOUT_MS)
+  } catch (error) {
+    return { project, error: (error as Error).message }
+  }
+  try {
+    const out = JSON.parse(stdout) as { dir: string; issues: Row[] }
+    return { project, rows: out.issues, dir: inProjectPath(project.path, out.dir) }
+  } catch {
+    return { project, error: 'bin/i lieferte kein JSON, die installierte Version kennt list --json vermutlich noch nicht' }
+  }
+}
+
+async function queryTracker(orca: OrcaWorkerApi, projectId: string): Promise<TrackerAnswer> {
+  const bin = findBin()
+  if (!bin) throw new Error('bin/i nicht gefunden')
+  const { projects } = await orca.host.call('project.list', {})
+  const project = projects.find(p => p.id === projectId && p.hostId === 'local')
+  if (!project) throw new Error('Projekt nicht gefunden')
+  let stdout: string
+  try {
+    stdout = await runBin(bin, ['query'], project.path, QUERY_TIMEOUT_MS)
+  } catch (error) {
+    const failure = error as Error & { killed?: boolean; stderr?: string }
+    if (failure.killed) throw new Error(`keine Antwort nach ${QUERY_TIMEOUT_MS / 1000} s`)
+    // An installed bin/i older than `query` answers with its usage line.
+    if (/^Nutzung: i </m.test(String(failure.stderr))) throw new Error('die installierte Version von bin/i kennt query noch nicht')
+    throw new Error(String(failure.stderr || failure.message).trim())
+  }
+  let answer: Omit<TrackerAnswer, 'workspaceId'>
+  try {
+    answer = JSON.parse(stdout)
+  } catch {
+    throw new Error('bin/i lieferte kein JSON, die installierte Version kennt query vermutlich noch nicht')
+  }
+  const { workspaces } = await orca.host.call('workspace.list', {})
+  const main = workspaces.find(w => w.projectId === projectId && w.path === project.path)
+  return { ...answer, workspaceId: main?.id ?? null }
 }
 
 // git reports resolved paths (/private/var for /var on macOS); Orca keeps the path as registered,
@@ -117,6 +155,7 @@ async function act(orca: OrcaWorkerApi, action: BoardAction) {
 
 export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('board.load', () => loadBoard(orca))
+  orca.panels.handle('board.tracker', ({ projectId }) => queryTracker(orca, projectId))
   orca.panels.handle('board.sessions', async ({ workspaceIds }) => ({ agents: await sessionAgents(orca, workspaceIds) }))
   orca.panels.handle('board.act', async action => {
     try {

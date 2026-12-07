@@ -17,6 +17,18 @@ export interface SessionAgent {
   sessionId: string | null
 }
 
+/** An open ticket from `bin/i query`: the sprint in Jira, open issues of the own repo in GitHub. */
+export interface TrackerTicket { key: string; title: string; status: string; url: string | null }
+
+export interface TrackerAnswer {
+  tickets: TrackerTicket[]
+  /** Project keys or repositories bin/i query could not ask. */
+  failed: string[]
+  truncated: boolean
+  /** The project's main checkout, where a ticket without a document opens. */
+  workspaceId: string | null
+}
+
 declare module 'orca' {
   interface PluginRequests {
     /** Every issue document of every local Orca project, with the agent state of its workspace. */
@@ -27,6 +39,8 @@ declare module 'orca' {
     'board.sessions': { input: { workspaceIds: string[] }; output: { agents: SessionAgent[] } }
     /** The project of the workspace focused last, for a panel that opens after the change. */
     'board.focused': { output: { projectId: string | null } }
+    /** The open tracker tickets of one project; one network call per tracker project, so asked on demand. */
+    'board.tracker': { input: { projectId: string }; output: TrackerAnswer }
   }
   interface PluginPanelEvents {
     /** Posted when an agent changes state, so open panels reload. */

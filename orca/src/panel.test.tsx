@@ -2,22 +2,28 @@ import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
 import type { BoardAction, SessionAgent } from './protocol'
 import { sampleBoard } from './sample'
-import { selectIssue } from './model'
+import { chooseProject, loadTracker, selectIssue } from './model'
 
 // The panel against a stand-in worker that answers with the sample board and records each action.
-async function mountBoard(answer: { ok: boolean; message?: string } = { ok: true }, board = sampleBoard, agents: SessionAgent[] = []) {
+async function mountBoard(answer: { ok: boolean; message?: string } = { ok: true }, board = sampleBoard, agents: SessionAgent[] = [], tracker: unknown = { tickets: [], failed: [], truncated: false, workspaceId: null }) {
   const acts: BoardAction[] = []
   const asked: unknown[] = []
+  const trackerAsked: unknown[] = []
   const host = mockHost({
     requests: {
       'board.load': board,
       'board.act': (action: BoardAction) => { acts.push(action); return answer },
-      'board.sessions': (input: unknown) => { asked.push(input); return { agents } }
+      'board.sessions': (input: unknown) => { asked.push(input); return { agents } },
+      'board.tracker': (input: unknown) => {
+        trackerAsked.push(input)
+        if (tracker instanceof Error) throw tracker
+        return tracker
+      }
     }
   })
   const view = await mount(panel, { host })
   await view.settled()
-  return { view, acts, host, asked }
+  return { view, acts, host, asked, trackerAsked }
 }
 
 const agent = (sessionId: string, state: SessionAgent['state'], terminalId = 't-gh'): SessionAgent => ({ workspaceId: 'ws-GH-88', terminalId, state, sessionId })
@@ -398,5 +404,125 @@ test('each session shows its own agent state, asked only for the workspaces of i
   assert.match(titleOf(/0d93be52/), /^Wartet auf dich · /)
   assert.match(titleOf(/e81a4c07/), /^Fertig · /)
   assert.equal(view.find({ type: 'ListItem', label: /0d93be52/ })?.props.icon, 'bell')
+  await view.unmount()
+})
+
+const TRACKER = {
+  tickets: [
+    { key: 'GH-88', title: 'PHP 8.4 Kompatibilität', status: 'open', url: 'https://github.com/example/typo3-ext-demo/issues/88' },
+    { key: 'GH-95', title: 'Neues Ticket aus dem Tracker', status: 'open', url: 'https://github.com/example/typo3-ext-demo/issues/95' }
+  ],
+  failed: ['NE'],
+  truncated: false,
+  workspaceId: 'ws-main-demo'
+}
+
+test('a chosen project lists its open tracker tickets without a local document, folded, and a row opens the workspace', async () => {
+  const { view, acts, trackerAsked } = await mountBoard(undefined, sampleBoard, [], TRACKER)
+  assert.deepEqual(trackerAsked, [], 'all projects: no network call')
+  await view.select({ type: 'Select', label: 'Projekt' }, 'p-typo3-ext-demo')
+  await view.settled()
+  assert.deepEqual(trackerAsked, [{ projectId: 'p-typo3-ext-demo' }])
+  const section = view.find({ type: 'Collapsible', label: 'Im Tracker offen (1)' })
+  assert.ok(section, 'GH-88 has a document and is listed above already')
+  assert.notEqual(section?.props.defaultOpen, true)
+  await view.toggle({ type: 'Collapsible', label: 'Im Tracker offen (1)' })
+  const row = view.find({ type: 'ListItem', label: 'Neues Ticket aus dem Tracker' })
+  assert.match(String(row?.props.description), /^open · GH-95/)
+  await view.press({ type: 'ListItem', label: 'Neues Ticket aus dem Tracker' })
+  assert.deepEqual(acts.at(-1), { kind: 'open-workspace', workspaceId: 'ws-main-demo' })
+  assert.ok(view.find({ text: /Nicht abgefragt: NE/ }), 'a project the query skipped is named')
+  await view.unmount()
+})
+
+test('the focused workspace also loads the tracker tickets of its project', async () => {
+  const { view, trackerAsked } = await mountBoard(undefined, sampleBoard, [], TRACKER)
+  view.post('board.focus', { projectId: 'p-typo3-ext-demo' })
+  await view.settled()
+  assert.deepEqual(trackerAsked, [{ projectId: 'p-typo3-ext-demo' }])
+  assert.ok(view.find({ type: 'Collapsible', label: 'Im Tracker offen (1)' }))
+  await view.unmount()
+})
+
+test('a failed tracker query says so and can be retried', async () => {
+  const { view, trackerAsked } = await mountBoard(undefined, sampleBoard, [], new Error('jira nicht erreichbar'))
+  await view.select({ type: 'Select', label: 'Projekt' }, 'p-typo3-ext-demo')
+  await view.settled()
+  assert.ok(view.find({ text: /Tracker nicht abgefragt: .*jira nicht erreichbar/ }))
+  await view.press({ type: 'IconButton', label: 'Tracker-Tickets neu laden' })
+  await view.settled()
+  assert.equal(trackerAsked.length, 2)
+  await view.unmount()
+})
+
+test('focusing another workspace of the chosen project asks the tracker only once', async () => {
+  const { view, trackerAsked } = await mountBoard(undefined, sampleBoard, [], TRACKER)
+  view.post('board.focus', { projectId: 'p-typo3-ext-demo' })
+  await view.settled()
+  view.post('board.focus', { projectId: 'p-typo3-ext-demo' })
+  await view.settled()
+  assert.equal(trackerAsked.length, 1)
+  await view.unmount()
+})
+
+test('a focused project without documents is not asked: the panel shows all projects there', async () => {
+  const { view, trackerAsked } = await mountBoard(undefined, sampleBoard, [], TRACKER)
+  view.post('board.focus', { projectId: 'p-ohne-dokumente' })
+  await view.settled()
+  assert.deepEqual(trackerAsked, [])
+  await view.unmount()
+})
+
+test('a slow first answer does not replace the answer of a later reload', async () => {
+  let call = 0
+  let failFirst: (error: Error) => void = () => {}
+  const host = mockHost({
+    requests: {
+      'board.load': sampleBoard,
+      'board.tracker': () => (++call === 1 ? new Promise((_, reject) => { failFirst = reject }) : TRACKER)
+    }
+  })
+  const view = await mount(panel, { host })
+  await view.settled()
+  chooseProject('p-typo3-ext-demo')
+  await loadTracker('p-typo3-ext-demo')
+  failFirst(new Error('Zeitüberschreitung'))
+  await view.settled()
+  assert.ok(view.find({ type: 'Collapsible', label: 'Im Tracker offen (1)' }))
+  assert.equal(view.findAll({ text: /Tracker nicht abgefragt/ }).length, 0)
+  await view.unmount()
+})
+
+test('a GitHub ticket of the own repo is listed although a document about another repo has its number', async () => {
+  const board = JSON.parse(JSON.stringify(sampleBoard))
+  board.issues.find((i: { key: string }) => i.key === 'GH-91').url = 'https://github.com/upstream/package/issues/91'
+  const tracker = { ...TRACKER, tickets: [{ key: 'GH-91', title: 'Eigenes Issue 91', status: 'open', url: 'https://github.com/example/typo3-ext-demo/issues/91' }] }
+  const { view } = await mountBoard(undefined, board, [], tracker)
+  await view.select({ type: 'Select', label: 'Projekt' }, 'p-typo3-ext-demo')
+  await view.settled()
+  assert.ok(view.find({ type: 'Collapsible', label: 'Im Tracker offen (1)' }))
+  await view.unmount()
+})
+
+test('a reload keeps the section and its button, and an empty answer still offers the reload', async () => {
+  const { view, trackerAsked } = await mountBoard(undefined, sampleBoard, [], { ...TRACKER, tickets: [], failed: [] })
+  await view.select({ type: 'Select', label: 'Projekt' }, 'p-typo3-ext-demo')
+  await view.settled()
+  await view.toggle({ type: 'Collapsible', label: 'Im Tracker offen (0)' })
+  await view.press({ type: 'IconButton', label: 'Tracker-Tickets neu laden' })
+  await view.settled()
+  assert.equal(trackerAsked.length, 2)
+  assert.ok(view.find({ type: 'IconButton', label: 'Tracker-Tickets neu laden' }))
+  await view.unmount()
+})
+
+test('a ticket row says that it opens the workspace, or why it cannot', async () => {
+  const { view } = await mountBoard(undefined, sampleBoard, [], { ...TRACKER, workspaceId: null })
+  await view.select({ type: 'Select', label: 'Projekt' }, 'p-typo3-ext-demo')
+  await view.settled()
+  await view.toggle({ type: 'Collapsible', label: 'Im Tracker offen (1)' })
+  const row = view.find({ type: 'ListItem', label: 'Neues Ticket aus dem Tracker' })
+  assert.match(String(row?.props.description), /· Kein Orca-Workspace für das Projekt$/)
+  assert.equal(row?.props.disabled, true)
   await view.unmount()
 })

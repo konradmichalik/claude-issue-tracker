@@ -5,9 +5,10 @@ import {
 import type { Issue } from './board'
 import { DetailView } from './detail-view'
 import { StatusSection } from './list-view'
+import { TrackerSection } from './tracker-view'
 import {
   ALL_PROJECTS, ALL_STATUSES, COLUMNS, DONE_DAYS, DORMANT_DAYS, actionError, board, byUrgency, isDormant, isKnownStatus,
-  focusProject, issueId, loadBoard, selectIssue, loadFocus, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
+  chooseProject, focusProject, issueId, loadBoard, selectIssue, loadFocus, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
   statusLabel
 } from './model'
 
@@ -22,7 +23,8 @@ export function setup(ctx: PanelContext): void {
   }))
   ctx.subscriptions.push({ dispose: () => { if (timer) clearTimeout(timer) } })
   ctx.subscriptions.push(plugin.on('board.focus', ({ projectId }) => focusProject(projectId)))
-  void loadBoard().then(loadFocus)
+  // A remembered project gets its tracker tickets too, unless the focus already asked for them.
+  void loadBoard().then(loadFocus).then(() => chooseProject(read(projectFilter)))
 }
 
 // Listed across all projects: a project filter must never hide that Claude is waiting somewhere.
@@ -48,7 +50,7 @@ function WaitingSection({ waiting }: { waiting: Issue[] }) {
 }
 
 const resetFilters = () => {
-  set(projectFilter, ALL_PROJECTS)
+  chooseProject(ALL_PROJECTS)
   set(statusFilter, ALL_STATUSES)
   set(searchQuery, '')
 }
@@ -148,7 +150,7 @@ export default function Panel() {
             labelHidden
             value={project}
             options={options}
-            onChange={value => set(projectFilter, value)}
+            onChange={chooseProject}
           />
           {/* A Select instead of tabs: five status tabs overflow the 220 to 320px sidebar. */}
           <Select
@@ -183,6 +185,8 @@ export default function Panel() {
       <WaitingSection waiting={issues.filter(i => i.live === 'waiting').sort(byUrgency)} />
 
       <StatusList visible={visible} showProject={!filtered} />
+
+      {filtered && status === ALL_STATUSES && <TrackerSection projectId={project} issues={issues} query={query} />}
 
       {unknown.length > 0 && (
         <Collapsible title={`Status prüfen (${unknown.length})`} description="Status, den das Board nicht kennt">

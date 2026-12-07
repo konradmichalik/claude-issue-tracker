@@ -1,6 +1,6 @@
 import { atom, host, plugin, read, set, type IconName, type Tone } from 'orca'
 import type { Board, Issue, Live, Session, Status } from './board'
-import type { BoardAction, SessionAgent } from './protocol'
+import type { BoardAction, SessionAgent, TrackerAnswer } from './protocol'
 
 export const DORMANT_DAYS = 14
 export const DONE_DAYS = 7
@@ -31,14 +31,44 @@ export const projectFilter = atom('projectFilter', ALL_PROJECTS)
 export const statusFilter = atom('statusFilter', ALL_STATUSES)
 export const searchQuery = atom('')
 export const selectedKey = atom<string | null>(null)
+/** The open tracker tickets of one project, asked for only when that project is chosen. */
+export const tracker = atom<{ projectId: string; answer: TrackerAnswer | null; error: string | null; loading: boolean } | null>(null)
 /** null until the open issue's agents have answered. */
 export const sessionAgents = atom<SessionAgent[] | null>(null)
 
 // Keys repeat across projects (the same Jira ticket in two repos), so the project is part of the id.
 export const issueId = (issue: Issue) => `${issue.projectId}/${issue.key}`
 
+// A project already asked is not asked again (another worktree of it took the focus), and one the
+// panel does not show, having no documents, is not asked at all.
+export function chooseProject(projectId: string): void {
+  set(projectFilter, projectId)
+  if (read(tracker)?.projectId === projectId) return
+  if (read(board)?.issues.some(i => i.projectId === projectId)) void loadTracker(projectId)
+  else { trackerRequest++; set(tracker, null) }
+}
+
 // The filter follows the focused workspace; a project without documents falls back to all in the panel.
-export const focusProject = (projectId: string | null) => set(projectFilter, projectId ?? ALL_PROJECTS)
+export const focusProject = (projectId: string | null) => chooseProject(projectId ?? ALL_PROJECTS)
+
+let trackerRequest = 0
+// Orca's limit for a worker answer; the worker stops bin/i query a little earlier.
+const TRACKER_TIMEOUT_MS = 120000
+
+// Asked once per chosen project, not on every board reload: each tracker project is a network call.
+// Only the latest request may answer, so a slow one never replaces a newer reload or project. A
+// reload keeps what is shown, so the reload button and its focus stay in place.
+export async function loadTracker(projectId: string): Promise<void> {
+  const request = ++trackerRequest
+  const before = read(tracker)
+  set(tracker, before?.projectId === projectId ? { ...before, loading: true } : { projectId, answer: null, error: null, loading: true })
+  try {
+    const answer = await plugin.request('board.tracker', { projectId }, { timeoutMs: TRACKER_TIMEOUT_MS })
+    if (request === trackerRequest) set(tracker, { projectId, answer, error: null, loading: false })
+  } catch (error) {
+    if (request === trackerRequest) set(tracker, { projectId, answer: null, error: (error as Error).message, loading: false })
+  }
+}
 
 export async function loadFocus(): Promise<void> {
   try {
