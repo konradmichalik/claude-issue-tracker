@@ -438,6 +438,14 @@ test('only a row with agent state carries an icon, the section heading already n
   await view.unmount()
 })
 
+test('the search field shows its label, not only a placeholder that disappears while typing', async () => {
+  const { view } = await mountBoard()
+  const search = view.find({ type: 'Input', label: 'Tickets durchsuchen' })
+  assert.ok(search)
+  assert.notEqual(search.props.labelHidden, true)
+  await view.unmount()
+})
+
 test('heading levels never skip one: list sections are level 2, in the details the title is 2 and its parts 3', async () => {
   const { view } = await mountBoard()
   const levels = () => view.findAll({ type: 'Heading' }).map(h => h.props.level)

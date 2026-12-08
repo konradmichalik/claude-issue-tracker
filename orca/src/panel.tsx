@@ -174,10 +174,10 @@ export default function Panel() {
             onChange={value => set(statusFilter, value)}
           />
         </Grid>
-        <Row gap="xs" align="center">
+        {/* Aligned to the end: the visible label sits above the field, the button belongs next to the field. */}
+        <Row gap="xs" align="end">
           <Input
             label="Tickets durchsuchen"
-            labelHidden
             type="search"
             placeholder="Titel, Schlüssel, Projekt"
             value={query}
