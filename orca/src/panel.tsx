@@ -157,7 +157,6 @@ export default function Panel() {
         <Grid columns={2} gap="sm">
           <Select
             label="Projekt"
-            labelHidden
             value={project}
             options={options}
             onChange={chooseProject}
@@ -165,7 +164,6 @@ export default function Panel() {
           {/* A Select instead of tabs: five status tabs overflow the 220 to 320px sidebar. */}
           <Select
             label="Status"
-            labelHidden
             value={status}
             options={[
               { value: ALL_STATUSES, label: 'Alle Status' },

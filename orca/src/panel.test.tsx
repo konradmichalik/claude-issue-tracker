@@ -438,11 +438,13 @@ test('only a row with agent state carries an icon, the section heading already n
   await view.unmount()
 })
 
-test('the search field shows its label, not only a placeholder that disappears while typing', async () => {
+test('the search field and both filters show their labels, not only a value or placeholder', async () => {
   const { view } = await mountBoard()
-  const search = view.find({ type: 'Input', label: 'Tickets durchsuchen' })
-  assert.ok(search)
-  assert.notEqual(search.props.labelHidden, true)
+  for (const target of [{ type: 'Input', label: 'Tickets durchsuchen' }, { type: 'Select', label: 'Projekt' }, { type: 'Select', label: 'Status' }]) {
+    const control = view.find(target)
+    assert.ok(control, target.label)
+    assert.notEqual(control.props.labelHidden, true, target.label)
+  }
   await view.unmount()
 })
 
