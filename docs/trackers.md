@@ -21,6 +21,8 @@ resolves to without touching the network.
 > failing loudly. The full `forge.typo3.org/issues/…` URL is the only input
 > that works for Redmine — there is no shorthand to fall back to.
 
+An `origin` through an SSH host alias (`git@github-work:owner/repo.git`) counts as GitHub when `ssh -G <alias>` resolves the alias to `github.com`. `ssh -G` only reads the SSH configuration and does not connect.
+
 `GH-` and `RM-` are deliberate prefixes, not the bare issue number: filenames
 stay greppable across tools that don't know the tracker (`bin/i recall GH-101`
 finds it in a Claude Code transcript; a bare `101` would match too much).
