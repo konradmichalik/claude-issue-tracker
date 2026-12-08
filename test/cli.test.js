@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, cpSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -130,4 +130,19 @@ test('list --json prints every document as a row for the Orca panel', () => {
 test('list --json prints an empty list instead of the German hint when there are no documents', () => {
   const dir = mkdtempSync(join(tmpdir(), 'i-test-'))
   assert.deepEqual(JSON.parse(run(dir, 'list', '--json').stdout).issues, [])
+})
+
+// The plugin cache path can contain a space (a home folder like "/Users/Jane Doe"). Every hook
+// command must then still reach its script instead of splitting into several shell words.
+test('every hook command runs from a plugin root that contains a space', () => {
+  const root = join(mkdtempSync(join(tmpdir(), 'i-hooks-')), 'plugin root')
+  for (const dir of ['hooks', 'bin', 'lib']) cpSync(new URL(`../${dir}`, import.meta.url).pathname, join(root, dir), { recursive: true })
+  const cwd = mkdtempSync(join(tmpdir(), 'i-hooks-cwd-'))
+  const config = JSON.parse(readFileSync(new URL('../hooks/hooks.json', import.meta.url), 'utf-8'))
+  const commands = Object.values(config.hooks).flat().flatMap(entry => entry.hooks.map(h => h.command))
+  assert.equal(commands.length, 3)
+  for (const command of commands) {
+    const run = spawnSync('sh', ['-c', command], { cwd, input: '{}', encoding: 'utf-8', env: { ...process.env, CLAUDE_PLUGIN_ROOT: root } })
+    assert.equal(run.status, 0, `${command}: ${run.stderr}`)
+  }
 })
