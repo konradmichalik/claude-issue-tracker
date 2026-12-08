@@ -15,7 +15,7 @@ export function StatusSection({ column, issues, showProject }: { column: { label
   if (issues.length === 0) return null
   return (
     <Stack gap="xs">
-      <Heading level={3}>{column.label} <Badge tone={column.tone}>{String(issues.length)}</Badge></Heading>
+      <Heading level={2}>{column.label} <Badge tone={column.tone}>{String(issues.length)}</Badge></Heading>
       <List label={column.label}>
         {issues.map(issue => (
           <ListItem

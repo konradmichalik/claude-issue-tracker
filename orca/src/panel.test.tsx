@@ -438,6 +438,16 @@ test('only a row with agent state carries an icon, the section heading already n
   await view.unmount()
 })
 
+test('heading levels never skip one: list sections are level 2, in the details the title is 2 and its parts 3', async () => {
+  const { view } = await mountBoard()
+  const levels = () => view.findAll({ type: 'Heading' }).map(h => h.props.level)
+  assert.ok(levels().length > 0)
+  assert.deepEqual([...new Set(levels())], [2], 'list sections')
+  await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
+  assert.deepEqual(levels(), [2, 3], 'title, then requirements')
+  await view.unmount()
+})
+
 test('the details draw the next step as an accent callout and the actions with icons', async () => {
   const { view } = await mountBoard()
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })

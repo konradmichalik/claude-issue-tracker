@@ -32,7 +32,7 @@ function WaitingSection({ waiting }: { waiting: Issue[] }) {
   if (waiting.length === 0) return null
   return (
     <Stack gap="xs">
-      <Heading level={3}>Wartet auf dich <Badge tone="warning">{String(waiting.length)}</Badge></Heading>
+      <Heading level={2}>Wartet auf dich <Badge tone="warning">{String(waiting.length)}</Badge></Heading>
       <List label="Wartet auf dich">
         {waiting.map(i => (
           <ListItem
