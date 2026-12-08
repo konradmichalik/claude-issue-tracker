@@ -79,12 +79,13 @@ export async function loadFocus(): Promise<void> {
   }
 }
 
-// Asked only for the open issue: one agents.list per workspace its sessions ran in. A late answer
+// Asked only for the open issue: one agents.list per workspace its sessions resume in, plus the
+// issue's own, where an agent without a session id may run the newest session. A late answer
 // for an issue no longer open is dropped. A failed reload keeps the last known state; a failed first
 // request shows the sessions as not open, and resuming a running one only focuses its terminal.
 export async function loadSessions(issue: Issue): Promise<void> {
   const id = issueId(issue)
-  const workspaceIds = [...new Set(issue.sessions.map(s => s.workspaceId).filter((ws): ws is string => !!ws))]
+  const workspaceIds = [...new Set([...issue.sessions.map(s => s.workspaceId), issue.workspaceId].filter((ws): ws is string => !!ws))]
   let agents: SessionAgent[] = []
   try {
     if (workspaceIds.length) agents = (await plugin.request('board.sessions', { workspaceIds })).agents

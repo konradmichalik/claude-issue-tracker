@@ -62,7 +62,7 @@ test('a project bin/i could not read is named, the others still show', () => {
   assert.equal(board.issues.length, 1)
 })
 
-test('each session resumes in the workspace of its own branch, or nowhere when that branch has none', () => {
+test('buildBoard gives each session the workspace of its own branch, or none when that branch has none', () => {
   const ws: Workspace = { ...main, id: 'w-1', branch: 'feature/DEMO-1' }
   const sessions = [{ date: '2026-11-01', id: 'a1', branch: 'main' }, { date: '2026-11-02', id: 'b2', branch: 'feature/DEMO-1' }, { date: '2026-11-03', id: 'c3', branch: 'feature/weg' }]
   const [issue] = buildBoard([{ project, rows: [row({ sessions })], dir: '' }], [main, ws]).issues

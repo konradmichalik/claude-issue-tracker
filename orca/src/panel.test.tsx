@@ -163,6 +163,25 @@ test('a running agent Orca reports without a session id is reached, never resume
   await view.unmount()
 })
 
+test('a running agent without a session id in the issue workspace is reached, also when the sessions resume elsewhere', async () => {
+  const board = { ...sampleBoard, issues: sampleBoard.issues.map(i => i.key === 'GH-88' ? { ...i, sessions: i.sessions.map(s => ({ ...s, workspaceId: 'ws-main' })) } : i) }
+  const { view, asked } = await mountBoard(undefined, board, [{ ...agent('', 'working', 't-anon'), sessionId: null }])
+  await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
+  assert.deepEqual(asked.at(-1), { workspaceIds: ['ws-main', 'ws-GH-88'] }, 'the issue workspace is asked too')
+  assert.match(String(view.find({ type: 'ListItem', label: /e81a4c07/ })?.props.title), /^Agent läuft · /)
+  await view.unmount()
+})
+
+test('a running agent without a session id where the newest session resumes is reached there', async () => {
+  const board = { ...sampleBoard, issues: sampleBoard.issues.map(i => i.key === 'GH-88' ? { ...i, sessions: i.sessions.map(s => ({ ...s, workspaceId: 'ws-main' })) } : i) }
+  const { view, acts } = await mountBoard(undefined, board, [{ ...agent('', 'working', 't-anon'), workspaceId: 'ws-main', sessionId: null }])
+  await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
+  assert.match(String(view.find({ type: 'ListItem', label: /e81a4c07/ })?.props.title), /^Agent läuft · /)
+  await view.press({ type: 'ListItem', label: /e81a4c07/ })
+  assert.deepEqual(acts.at(-1), { kind: 'jump-to-agent', workspaceId: 'ws-main' })
+  await view.unmount()
+})
+
 test('the newest session offers to resume when every agent in the workspace has its own session', async () => {
   const { view, acts } = await mountBoard(undefined, sampleBoard, [agent('ffffffff-other', 'working', 't-other')])
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })

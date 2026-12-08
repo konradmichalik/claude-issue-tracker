@@ -1,7 +1,7 @@
 // The plugin's worker: reads every local Orca project's `.issues/` through `bin/i list --json` and
 // joins the rows with the workspaces' agent state. It never writes a document; the only tracker
 // access is the read-only `bin/i query` for the project the panel asks about. To resume a session it
-// reads the file names of the workspace's Claude transcripts, never their contents.
+// reads the file names of the Claude transcripts of the project's workspaces, never their contents.
 import { execFile } from 'node:child_process'
 import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -100,7 +100,7 @@ async function inBatches<T, R>(items: T[], size: number, run: (item: T) => Promi
   return results
 }
 
-// Claude keeps a folder's transcripts in projects/<folder path with every other character as "-">,
+// Claude keeps a folder's transcripts in projects/<folder path, each non-alphanumeric as "-">,
 // and `claude --resume` finds a session only from that folder.
 function transcriptIds(workspacePath: string): string[] {
   const root = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
@@ -112,23 +112,25 @@ function transcriptIds(workspacePath: string): string[] {
   }
 }
 
-// Older documents keep the first 8 characters of a session id, and `claude --resume` does not accept
-// a prefix. Only sessions a row can resume are looked up, each workspace's folder read once, file
-// names only. No single transcript of that id in the workspace's folder (Claude deletes old ones)
-// means it cannot be resumed.
+// Documents may hold an 8-character id and a branch spelled unlike the workspace's, so every
+// workspace folder of the project is searched. No single hit: Claude deleted the transcript.
 function withFullSessionIds(board: Board, workspaces: Workspace[]): Board {
   const ids = new Map<string, string[]>()
-  const idsOf = (workspaceId: string) => {
-    if (!ids.has(workspaceId)) ids.set(workspaceId, transcriptIds(workspaces.find(w => w.id === workspaceId)?.path ?? ''))
-    return ids.get(workspaceId)!
+  const idsOf = (w: Workspace) => {
+    if (!ids.has(w.id)) ids.set(w.id, transcriptIds(w.path))
+    return ids.get(w.id)!
   }
-  const full = (s: Session): Session => {
-    if (!s.workspaceId) return s
+  const full = (projectId: string) => (s: Session): Session => {
     const prefix = s.id.toLowerCase()
-    const hits = /^[0-9a-f-]{8,}$/.test(prefix) ? idsOf(s.workspaceId).filter(id => id.startsWith(prefix)) : []
-    return hits.length === 1 ? { ...s, id: hits[0] } : { ...s, lost: true }
+    const hits = /^[0-9a-f-]{8,}$/.test(prefix)
+      ? workspaces.filter(w => w.projectId === projectId)
+        .flatMap(w => idsOf(w).filter(id => id.startsWith(prefix)).map(id => ({ id, workspaceId: w.id })))
+      : []
+    // Two workspaces on one folder see the same transcript: then the branch's workspace wins.
+    if (new Set(hits.map(h => h.id)).size === 1) return { ...s, ...(hits.find(h => h.workspaceId === s.workspaceId) ?? hits[0]) }
+    return s.workspaceId ? { ...s, lost: true } : s
   }
-  return { ...board, issues: board.issues.map(i => ({ ...i, sessions: i.sessions.map(full) })) }
+  return { ...board, issues: board.issues.map(i => ({ ...i, sessions: i.sessions.map(full(i.projectId)) })) }
 }
 
 async function loadBoard(orca: OrcaWorkerApi) {

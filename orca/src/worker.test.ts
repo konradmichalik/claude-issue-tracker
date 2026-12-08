@@ -252,13 +252,55 @@ test('board.load gives a short session id its full id from the transcripts of it
   try {
     const worker = await mountWorker(main, { host: host(project) })
     const issue = (await worker.request('board.load')).issues.find(i => i.key === 'DEMO-2')
-    assert.deepEqual(issue?.sessions.map(s => [s.id, s.lost ?? false]), [
-      ['8225e613-3cad-4738-8f08-1c540430d317', false],
-      ['deadbeef', true],
-      ['ab12cd34', true],
-      ['11111111-2222-3333-4444-555555555555', false],
-      ['22222222-2222-4222-8222-222222222222', true]
-    ], 'case does not matter, a transcript of another folder does not count, a full id without transcript is lost too')
+    assert.deepEqual(issue?.sessions.map(s => [s.id, s.lost ?? false, s.workspaceId]), [
+      ['8225e613-3cad-4738-8f08-1c540430d317', false, 'w-1'],
+      ['deadbeef', true, 'w-1'],
+      ['ab12cd34', true, 'w-1'],
+      ['11111111-2222-3333-4444-555555555555', false, 'w-1'],
+      ['22222222-2222-4222-8222-222222222222', true, 'w-1']
+    ], 'case does not matter, a transcript of another folder does not count, a full id without transcript is lost too, and of two workspaces on one folder the branch\'s stays')
+    await worker.deactivate()
+  } finally {
+    if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = before
+    rmSync(config, { recursive: true, force: true })
+  }
+})
+
+test('a session resumes in the workspace whose folder holds its transcript, even when its branch is spelled differently', async () => {
+  const project = tempProject()
+  const worktree = join(project, 'wt-demo-9')
+  writeFileSync(join(project, '.issues', 'DEMO-9.md'), [
+    '---', 'key: DEMO-9', 'title: Umbenannter Branch', 'status: in-progress', 'tracker: jira', 'branch: Feature/DEMO-9',
+    'sessions:', '  - 2026-12-03 c4cf716e-4414-45a9-b40c-644d4ce43030 feature/demo-9', '  - 2026-12-04 99999999 feature/demo-9', '  - 2026-12-05 7777aaaa main',
+    'updated: 2026-12-04', '---', ''
+  ].join('\n'))
+  const config = mkdtempSync(join(tmpdir(), 'claude-config-'))
+  const folder = join(config, 'projects', worktree.replace(/[^A-Za-z0-9]/g, '-'))
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, 'c4cf716e-4414-45a9-b40c-644d4ce43030.jsonl'), '')
+  writeFileSync(join(folder, '7777aaaa-0000-4000-8000-000000000000.jsonl'), '')
+  const before = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = config
+  try {
+    const worker = await mountWorker(main, {
+      host: host(project, {
+        'workspace.list': {
+          workspaces: [
+            { id: 'w-main', kind: 'worktree', name: 'main', projectId: 'p1', path: project, branch: 'main', hostId: 'local' },
+            { id: 'w-9', kind: 'worktree', name: 'demo-9', projectId: 'p1', path: worktree, branch: 'Feature/DEMO-9', hostId: 'local' },
+            { id: 'w-fremd', kind: 'worktree', name: 'fremd', projectId: 'p9', path: worktree, branch: 'x', hostId: 'local' }
+          ],
+          truncated: false
+        }
+      })
+    })
+    const issue = (await worker.request('board.load')).issues.find(i => i.key === 'DEMO-9')
+    assert.deepEqual(issue?.sessions.map(s => [s.id, s.workspaceId, s.lost ?? false]), [
+      ['c4cf716e-4414-45a9-b40c-644d4ce43030', 'w-9', false],
+      ['99999999', null, false],
+      ['7777aaaa-0000-4000-8000-000000000000', 'w-9', false]
+    ], 'a session found in no workspace folder keeps saying it has no workspace, one found elsewhere leaves its branch workspace')
     await worker.deactivate()
   } finally {
     if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR

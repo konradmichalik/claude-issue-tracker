@@ -41,14 +41,14 @@ export interface Session {
   id: string
   branch: string
   workspaceId: string | null
-  /** Set when the workspace's folder holds no single Claude transcript of this id: `claude --resume` would fail. */
+  /** Set when a session with a branch workspace has no single transcript in any workspace folder of its project. */
   lost?: true
 }
 
 export interface Issue extends Omit<Row, 'file' | 'sessions'> {
   project: string
   projectId: string
-  /** Each session resumes in the workspace of the branch it ran on: Claude finds a session only where it started. */
+  /** By the branch it ran on here; the worker then moves each session to the workspace whose transcript folder holds it. */
   sessions: Session[]
   live?: Live
   /** Where "open workspace", "jump to agent" and "resume" act: the branch's workspace, else the main checkout. */

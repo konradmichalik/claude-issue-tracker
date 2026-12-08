@@ -64,12 +64,15 @@ function Sessions({ issue }: { issue: Issue }) {
     <Collapsible title={`Sessions (${issue.sessions.length})`} defaultOpen={running}>
       <List label="Sessions">
         {rows.map(({ session: s, state, terminalId }, index) => {
-          // An agent Orca reports without a session id may be this one: never resume it a second time.
-          const unmatched = index === 0 && state === 'closed' && !!issue.workspaceId &&
-            agents.some(a => a.workspaceId === issue.workspaceId && !a.sessionId && a.state !== 'done')
+          // An agent Orca reports without a session id, where this session resumes or in the issue's
+          // workspace, may be this one: never resume it a second time.
+          const anonymous = index === 0 && state === 'closed'
+            ? agents.find(a => !!a.workspaceId && (a.workspaceId === s.workspaceId || a.workspaceId === issue.workspaceId) && !a.sessionId && a.state !== 'done')
+            : undefined
+          const unmatched = !!anonymous
           const action: BoardAction | null = terminalId
             ? { kind: 'focus-terminal', terminalId }
-            : unmatched ? { kind: 'jump-to-agent', workspaceId: issue.workspaceId! }
+            : anonymous ? { kind: 'jump-to-agent', workspaceId: anonymous.workspaceId }
               : s.workspaceId && !s.lost ? { kind: 'resume-session', workspaceId: s.workspaceId, sessionId: s.id } : null
           const label = unmatched ? 'Agent läuft' : s.lost && !terminalId ? 'Nicht auffindbar' : SESSION[state].state
           const hint = unmatched ? 'Zum Agenten' : action ? SESSION[state].action
