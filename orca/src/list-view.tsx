@@ -1,23 +1,17 @@
-import { Badge, Heading, List, ListItem, Stack } from 'orca'
+import { Badge, Heading, List, ListItem, Stack, type Tone } from 'orca'
 import type { Issue } from './board'
-import { COLUMNS, LIVE, ageText, isLocal, issueId, progressText, selectIssue } from './model'
+import { LIVE, ageText, issueId, selectIssue, statusLabel } from './model'
 
-// State comes first because the row icon alone would carry it by shape only, age second because a
-// narrow sidebar truncates the end of the line.
+// Short enough to scan: the key you recognise a ticket by, then the agent state or else the age.
+// Progress, parent and merge state are in the details; the long project name goes last, where a
+// narrow sidebar cuts.
+// A row under "Agent aktiv" has no status heading above it, so it names its status.
 function description(issue: Issue, showProject: boolean): string {
-  return [
-    issue.live && LIVE[issue.live].text,
-    ageText(issue.updated),
-    showProject && issue.project,
-    isLocal(issue) && 'lokal',
-    issue.key,
-    issue.parent && `Teil von ${issue.parent}`,
-    progressText(issue.progress),
-    issue.merged && 'Branch gemergt'
-  ].filter(Boolean).join(' · ')
+  const state = issue.live ? `${LIVE[issue.live].text} · ${statusLabel(issue.status)}` : ageText(issue.updated)
+  return [issue.key, state, showProject && issue.project].filter(Boolean).join(' · ')
 }
 
-export function StatusSection({ column, issues, showProject }: { column: (typeof COLUMNS)[number]; issues: Issue[]; showProject: boolean }) {
+export function StatusSection({ column, issues, showProject }: { column: { label: string; tone: Tone }; issues: Issue[]; showProject: boolean }) {
   if (issues.length === 0) return null
   return (
     <Stack gap="xs">
@@ -26,7 +20,8 @@ export function StatusSection({ column, issues, showProject }: { column: (typeof
         {issues.map(issue => (
           <ListItem
             key={issueId(issue)}
-            icon={issue.live ? LIVE[issue.live].icon : column.icon}
+            // The status is in the heading or the text; an icon marks only a row with an agent state.
+            {...(issue.live ? { icon: LIVE[issue.live].icon } : {})}
             title={issue.title}
             description={description(issue, showProject)}
             onPress={() => selectIssue(issue)}

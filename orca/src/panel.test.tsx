@@ -35,7 +35,7 @@ test('renders without errors or warnings, with waiting section, unknown status a
   const { view } = await mountBoard()
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.warnings, [], 'Orca drops nothing it would warn about')
-  assert.equal(rows(view, WAITING_TITLE).length, 2, 'waiting ticket is listed on top and in its status group')
+  assert.equal(rows(view, WAITING_TITLE).length, 2, 'waiting ticket is listed on top, to reach the agent, and in its status group, to open the details')
   assert.ok(view.find({ type: 'Collapsible', label: 'Status prüfen (1)' }), 'unknown status is listed separately')
   assert.ok(view.find({ type: 'Collapsible', label: 'Ruhend (4)' }), 'old tickets are folded away')
   await view.unmount()
@@ -68,14 +68,23 @@ test('the search matches title, key and project', async () => {
   await view.unmount()
 })
 
-test('a row spells out state and age first, then project, key and parent', async () => {
+test('a row says only key, agent state or age, and the project last; progress, parent and merge state wait in the details', async () => {
   const { view } = await mountBoard()
   const working = view.find({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  assert.match(String(working?.props.description), /^arbeitet · gestern · typo3-ext-demo · GH-88/, 'state is text, not only an icon')
-  const child = rows(view, WAITING_TITLE).at(-1)
-  assert.match(String(child?.props.description), /Teil von DEMO-400/)
-  assert.notEqual(view.find({ type: 'ListItem', label: 'Cache-Tags für die News-Liste' })?.props.icon, 'check', 'unread is not drawn as done')
-  assert.ok(view.find({ type: 'ListItem', label: 'Sitemap ohne Archivseiten' })?.props.description?.toString().includes('Branch gemergt'))
+  assert.equal(working?.props.description, 'GH-88 · arbeitet · In Arbeit · typo3-ext-demo', 'agent state and status are text, the section heading names neither status')
+  const quiet = String(view.find({ type: 'ListItem', label: 'Sitemap ohne Archivseiten' })?.props.description)
+  assert.match(quiet, /^[\w-]+ · (heute|gestern|vor \d+ Tagen) · [^·]+$/)
+  await view.unmount()
+})
+
+test('issues where an agent works or answered unread stand in their own section above the statuses, not in them', async () => {
+  const { view } = await mountBoard()
+  const section = view.find({ type: 'List', label: 'Agent aktiv' })
+  assert.ok(section, 'the section exists')
+  const inside = (title: string) => view.findAll({ type: 'ListItem', label: title }).map(r => r.path.startsWith(`${section!.path}/`))
+  assert.deepEqual(inside('PHP 8.4 Kompatibilität'), [true])
+  assert.deepEqual(inside('Cache-Tags für die News-Liste'), [true])
+  assert.deepEqual(inside('Sitemap ohne Archivseiten'), [false])
   await view.unmount()
 })
 
@@ -344,9 +353,9 @@ test('a panel opened after the focus change starts filtered to the focused proje
   await view.unmount()
 })
 
-test('a document without a tracker is marked local in the list, a tracker document is not', async () => {
+test('a list row leaves out that a document is local, the details say it', async () => {
   const { view } = await mountBoard()
-  assert.match(String(view.find({ type: 'ListItem', label: 'Cache-Schicht vereinfachen' })?.props.description), /· lokal · refactoring-cache/)
+  assert.ok(!/lokal/.test(String(view.find({ type: 'ListItem', label: 'Cache-Schicht vereinfachen' })?.props.description)), 'the details say it')
   assert.ok(!/lokal/.test(String(view.find({ type: 'ListItem', label: 'Import aus dem Altsystem' })?.props.description)))
   await view.unmount()
 })
@@ -378,14 +387,14 @@ test('a tracker status that differs from the document gets its own row, an equal
   await view.unmount()
 })
 
-test('a row without agent state shows its status as icon, each section count takes its column tone', async () => {
+test('only a row with agent state carries an icon, the section heading already names the status, each section count takes its column tone', async () => {
   const { view } = await mountBoard()
   const iconOf = (title: string) => view.find({ type: 'ListItem', label: title })?.props.icon
-  assert.equal(iconOf('Import aus dem Altsystem'), 'lightbulb')
-  assert.equal(iconOf('Cache-Schicht vereinfachen'), 'hammer')
-  assert.equal(iconOf('README überarbeiten'), 'flag')
-  assert.equal(iconOf('Footer-Links korrigieren'), 'check')
-  assert.equal(iconOf('PHP 8.4 Kompatibilität'), 'agent', 'the agent state wins over the status')
+  for (const title of ['Import aus dem Altsystem', 'Cache-Schicht vereinfachen', 'README überarbeiten', 'Footer-Links korrigieren']) {
+    assert.equal(iconOf(title), undefined, title)
+  }
+  assert.equal(iconOf('PHP 8.4 Kompatibilität'), 'agent')
+  assert.equal(iconOf('Cache-Tags für die News-Liste'), 'info')
   const toneOf = (label: string) => {
     const heading = view.find({ type: 'Heading', text: new RegExp(`^${label}`) })
     return view.findAll({ type: 'Badge' }).find(b => heading && b.path.startsWith(`${heading.path}/`))?.props.tone

@@ -1,4 +1,4 @@
-import { atom, host, plugin, read, set, type IconName, type Tone } from 'orca'
+import { atom, host, plugin, read, set, type Tone } from 'orca'
 import type { Board, Issue, Live, Session, Status } from './board'
 import type { BoardAction, SessionAgent, TrackerAnswer } from './protocol'
 
@@ -8,13 +8,13 @@ export const ALL_PROJECTS = 'all'
 export const ALL_STATUSES = 'all'
 const DAY = 24 * 60 * 60 * 1000
 
-// Icon and tone are cues; the status is always written out next to them. Accent renders as a solid
-// pill and warning means "wartet auf dich", so the open columns stay neutral.
-export const COLUMNS: { status: Status; label: string; icon: IconName; tone: Tone }[] = [
-  { status: 'analysis', label: 'Analyse', icon: 'lightbulb', tone: 'neutral' },
-  { status: 'in-progress', label: 'In Arbeit', icon: 'hammer', tone: 'neutral' },
-  { status: 'in-review', label: 'Im Review', icon: 'flag', tone: 'neutral' },
-  { status: 'done', label: 'Erledigt', icon: 'check', tone: 'success' }
+// Tone is a cue next to the written status. Accent renders as a solid pill and warning means
+// "wartet auf dich", so the open columns stay neutral.
+export const COLUMNS: { status: Status; label: string; tone: Tone }[] = [
+  { status: 'analysis', label: 'Analyse', tone: 'neutral' },
+  { status: 'in-progress', label: 'In Arbeit', tone: 'neutral' },
+  { status: 'in-review', label: 'Im Review', tone: 'neutral' },
+  { status: 'done', label: 'Erledigt', tone: 'success' }
 ]
 
 // One signal per ticket, and only for the agent's live state, the way Orca's own workspace cards show it.
@@ -148,9 +148,6 @@ export const openUrl = (url: string) => async () => {
 const TRACKERS: Record<string, string> = { jira: 'Jira', github: 'GitHub', redmine: 'Redmine', none: 'keiner, nur lokal' }
 
 export const trackerLabel = (tracker: string) => TRACKERS[tracker] ?? tracker
-
-// A local document has no ticket: /i:report cannot post for it, so the list says so.
-export const isLocal = (issue: Issue) => issue.tracker === 'none'
 
 export const isKnownStatus = (status: string) => COLUMNS.some(c => c.status === status)
 

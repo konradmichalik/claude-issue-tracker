@@ -7,7 +7,7 @@ import { DetailView } from './detail-view'
 import { StatusSection } from './list-view'
 import { TrackerSection } from './tracker-view'
 import {
-  ALL_PROJECTS, ALL_STATUSES, COLUMNS, DONE_DAYS, DORMANT_DAYS, actionError, board, byUrgency, isDormant, isKnownStatus,
+  ALL_PROJECTS, ALL_STATUSES, COLUMNS, DONE_DAYS, LIVE, DORMANT_DAYS, actionError, board, byUrgency, isDormant, isKnownStatus,
   chooseProject, focusProject, issueId, loadBoard, selectIssue, loadFocus, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
   statusLabel
 } from './model'
@@ -37,9 +37,9 @@ function WaitingSection({ waiting }: { waiting: Issue[] }) {
         {waiting.map(i => (
           <ListItem
             key={issueId(i)}
-            icon="bell"
+            icon={LIVE.waiting.icon}
             title={i.title}
-            description={`${i.workspaceId ? 'Zum Agenten' : 'Kein Orca-Workspace gefunden'} · ${i.project} · ${i.key}`}
+            description={`${i.workspaceId ? 'Zum Agenten' : 'Kein Orca-Workspace gefunden'} · ${i.key} · ${i.project}`}
             disabled={!i.workspaceId}
             onPress={i.workspaceId ? run({ kind: 'jump-to-agent', workspaceId: i.workspaceId }) : undefined}
           />
@@ -58,9 +58,13 @@ const resetFilters = () => {
 const open = (issue: Issue) => () => selectIssue(issue)
 
 const foldedDescription = (issue: Issue, showProject: boolean, state: string) =>
-  [showProject && issue.project, issue.key, state].filter(Boolean).join(' · ')
+  [issue.key, state, showProject && issue.project].filter(Boolean).join(' · ')
+
+// A waiting issue stays in its group too: its row on top only jumps to the agent, this one opens the details.
+const agentActive = (i: Issue) => i.live === 'working' || i.live === 'unread'
 
 // Grouped by status; the status filter narrows it to one group, like the filters in Orca's task view.
+// Issues an agent is on stand above in their own section, so the eye finds them without reading.
 function StatusList({ visible, showProject }: { visible: Issue[]; showProject: boolean }) {
   if (visible.length === 0) {
     return (
@@ -71,12 +75,17 @@ function StatusList({ visible, showProject }: { visible: Issue[]; showProject: b
   }
   return (
     <Stack gap="md">
+      <StatusSection
+        column={{ label: 'Agent aktiv', tone: 'accent' }}
+        showProject={showProject}
+        issues={visible.filter(agentActive).sort(byUrgency)}
+      />
       {COLUMNS.map(c => (
         <StatusSection
           key={c.status}
           column={c}
           showProject={showProject}
-          issues={visible.filter(i => i.status === c.status).sort(byUrgency)}
+          issues={visible.filter(i => i.status === c.status && !agentActive(i)).sort(byUrgency)}
         />
       ))}
     </Stack>
@@ -191,7 +200,7 @@ export default function Panel() {
       {unknown.length > 0 && (
         <Collapsible title={`Status prüfen (${unknown.length})`} description="Status, den das Board nicht kennt">
           <List label="Dokumente mit unbekanntem Status">
-            {unknown.map(i => <ListItem key={issueId(i)} icon="warning" title={i.title} description={foldedDescription(i, !filtered, `Status „${i.status}“`)} onPress={open(i)} />)}
+            {unknown.map(i => <ListItem key={issueId(i)} title={i.title} description={foldedDescription(i, !filtered, `Status „${i.status}“`)} onPress={open(i)} />)}
           </List>
         </Collapsible>
       )}
@@ -199,7 +208,7 @@ export default function Panel() {
       {dormant.length > 0 && (
         <Collapsible title={`Ruhend (${dormant.length})`} description={`Ohne Änderung seit ${DORMANT_DAYS} Tagen, erledigt seit ${DONE_DAYS} Tagen`}>
           <List label="Ruhende Dokumente">
-            {dormant.map(i => <ListItem key={issueId(i)} icon="pause" title={i.title} description={foldedDescription(i, !filtered, statusLabel(i.status))} onPress={open(i)} />)}
+            {dormant.map(i => <ListItem key={issueId(i)} title={i.title} description={foldedDescription(i, !filtered, statusLabel(i.status))} onPress={open(i)} />)}
           </List>
         </Collapsible>
       )}
