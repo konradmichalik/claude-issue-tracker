@@ -27,8 +27,9 @@ export const LIVE: Record<Live, { text: string; tone: 'warning' | 'accent' | 'su
 export const board = atom<Board | null>(null)
 export const loadError = atom<string | null>(null)
 export const actionError = atom<string | null>(null)
-export const projectFilter = atom('projectFilter', ALL_PROJECTS)
+export const projectFilter = atom('projectFilter', ALL_PROJECTS, { persist: 'plugin' })
 export const statusFilter = atom('statusFilter', ALL_STATUSES)
+export const followFocus = atom('followFocus', true, { persist: 'plugin' })
 export const searchQuery = atom('')
 export const selectedKey = atom<string | null>(null)
 /** The open tracker tickets of one project, asked for only when that project is chosen. */
@@ -48,8 +49,21 @@ export function chooseProject(projectId: string): void {
   else { trackerRequest++; set(tracker, null) }
 }
 
-// The filter follows the focused workspace; a project without documents falls back to all in the panel.
-export const focusProject = (projectId: string | null) => chooseProject(projectId ?? ALL_PROJECTS)
+// The filter follows the focused workspace unless switched off; a project without documents falls back to all in the panel.
+export function focusProject(projectId: string | null): void {
+  if (read(followFocus)) chooseProject(projectId ?? ALL_PROJECTS)
+}
+
+// Switched on again, the filter catches up with the workspace focused meanwhile, which may have no project.
+export async function setFollowFocus(on: boolean): Promise<void> {
+  set(followFocus, on)
+  if (!on) return
+  try {
+    focusProject((await plugin.request('board.focused')).projectId)
+  } catch {
+    // A failed request (the worker restarting) leaves the filter where it was.
+  }
+}
 
 let trackerRequest = 0
 // Orca's limit for a worker answer; the worker stops bin/i query a little earlier.

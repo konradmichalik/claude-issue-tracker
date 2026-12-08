@@ -335,6 +335,41 @@ test('the project filter follows the focused workspace, a manual choice holds un
   await view.unmount()
 })
 
+test('switched off, the project filter ignores focus changes; switched on again, it takes the focused project', async () => {
+  let focused: string | null = null
+  const host = mockHost({ requests: { 'board.load': sampleBoard, 'board.focused': () => ({ projectId: focused }), 'board.tracker': { tickets: [], failed: [], truncated: false, workspaceId: null } } })
+  const view = await mount(panel, { host })
+  await view.settled()
+  await view.select({ type: 'Select', label: 'Projekt' }, 'p-kunde-shop')
+  await view.toggle({ type: 'Switch', label: 'Projekt folgt dem Workspace' })
+  assert.equal(view.valueOf({ type: 'Switch', label: 'Projekt folgt dem Workspace' }), false)
+  await view.post('board.focus', { projectId: 'p-kunde-website' })
+  assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'p-kunde-shop')
+  focused = 'p-kunde-website'
+  await view.toggle({ type: 'Switch', label: 'Projekt folgt dem Workspace' })
+  await view.settled()
+  assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'p-kunde-website')
+  await view.unmount()
+})
+
+test('switched off, a reopened panel keeps the chosen project instead of the focused one', async () => {
+  const host = mockHost({ requests: { 'board.load': sampleBoard, 'board.focused': { projectId: 'p-kunde-website' }, 'board.tracker': { tickets: [], failed: [], truncated: false, workspaceId: null } } })
+  const view = await mount(panel, { host, persisted: { plugin: { followFocus: false, projectFilter: 'p-kunde-shop' } } })
+  await view.settled()
+  assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'p-kunde-shop')
+  await view.unmount()
+})
+
+test('switched on again while no project has the focus, the filter shows all projects', async () => {
+  const host = mockHost({ requests: { 'board.load': sampleBoard, 'board.focused': { projectId: null }, 'board.tracker': { tickets: [], failed: [], truncated: false, workspaceId: null } } })
+  const view = await mount(panel, { host, persisted: { plugin: { followFocus: false, projectFilter: 'p-kunde-shop' } } })
+  await view.settled()
+  await view.toggle({ type: 'Switch', label: 'Projekt folgt dem Workspace' })
+  await view.settled()
+  assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'all')
+  await view.unmount()
+})
+
 test('a focused project without documents shows all projects, an open detail view stays open', async () => {
   const { view } = await mountBoard()
   await view.post('board.focus', { projectId: 'p-ohne-issues' })

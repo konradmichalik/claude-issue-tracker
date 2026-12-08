@@ -1,6 +1,6 @@
 import {
   Badge, Button, Callout, Collapsible, EmptyState, Grid, Heading, IconButton, Input, List, ListItem, Row, Select, Spinner,
-  Stack, plugin, read, set, type PanelContext
+  Stack, Switch, plugin, read, set, type PanelContext
 } from 'orca'
 import type { Issue } from './board'
 import { DetailView } from './detail-view'
@@ -8,7 +8,7 @@ import { StatusSection } from './list-view'
 import { TrackerSection } from './tracker-view'
 import {
   ALL_PROJECTS, ALL_STATUSES, COLUMNS, DONE_DAYS, LIVE, DORMANT_DAYS, actionError, board, byUrgency, isDormant, isKnownStatus,
-  chooseProject, focusProject, issueId, loadBoard, selectIssue, loadFocus, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
+  chooseProject, focusProject, followFocus, setFollowFocus, issueId, loadBoard, selectIssue, loadFocus, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
   statusLabel
 } from './model'
 
@@ -100,6 +100,7 @@ export default function Panel() {
   const status = read(statusFilter)
   const query = read(searchQuery)
   const selectedId = read(selectedKey)
+  const follow = read(followFocus)
 
   if (!data) {
     return failure
@@ -184,6 +185,7 @@ export default function Panel() {
           />
           <IconButton icon="refresh" label="Issues neu laden" variant="ghost" onPress={loadBoard} />
         </Row>
+        <Switch label="Projekt folgt dem Workspace" checked={follow} onChange={on => void setFollowFocus(on)} />
       </Stack>
       {data.unreadable.map(p => (
         <Callout key={p} tone="danger" icon="error" title={`${p}: Issues nicht lesbar`} />
