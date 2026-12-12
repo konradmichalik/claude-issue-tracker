@@ -31,6 +31,8 @@ export const projectFilter = atom('projectFilter', ALL_PROJECTS, { persist: 'plu
 export const statusFilter = atom('statusFilter', ALL_STATUSES)
 export const followFocus = atom('followFocus', true, { persist: 'plugin' })
 export const searchQuery = atom('')
+/** Whether the second filter row (search and status) is shown. */
+export const filtersShown = atom(false)
 export const selectedKey = atom<string | null>(null)
 /** The open tracker tickets of one project, asked for only when that project is chosen. */
 export const tracker = atom<{ projectId: string; answer: TrackerAnswer | null; error: string | null; loading: boolean } | null>(null)

@@ -1,13 +1,13 @@
 import {
   Badge, Button, Callout, Collapsible, EmptyState, Grid, Heading, IconButton, Input, List, ListItem, Row, Select, Spinner,
-  Stack, Switch, plugin, read, set, type PanelContext
+  Stack, plugin, read, set, type PanelContext
 } from 'orca'
 import type { Issue } from './board'
 import { DetailView } from './detail-view'
 import { StatusSection } from './list-view'
 import { TrackerSection } from './tracker-view'
 import {
-  ALL_PROJECTS, ALL_STATUSES, COLUMNS, DONE_DAYS, LIVE, DORMANT_DAYS, actionError, board, byUrgency, isDormant, isKnownStatus,
+  ALL_PROJECTS, ALL_STATUSES, COLUMNS, DONE_DAYS, LIVE, DORMANT_DAYS, actionError, board, byUrgency, filtersShown, isDormant, isKnownStatus,
   chooseProject, focusProject, followFocus, setFollowFocus, issueId, loadBoard, selectIssue, loadFocus, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
   statusLabel
 } from './model'
@@ -53,6 +53,15 @@ const resetFilters = () => {
   chooseProject(ALL_PROJECTS)
   set(statusFilter, ALL_STATUSES)
   set(searchQuery, '')
+}
+
+// A hidden filter would narrow the list without showing why, so hiding the row clears it.
+const toggleFilters = () => {
+  if (read(filtersShown)) {
+    set(searchQuery, '')
+    set(statusFilter, ALL_STATUSES)
+  }
+  set(filtersShown, !read(filtersShown))
 }
 
 const open = (issue: Issue) => () => selectIssue(issue)
@@ -101,6 +110,7 @@ export default function Panel() {
   const query = read(searchQuery)
   const selectedId = read(selectedKey)
   const follow = read(followFocus)
+  const filtersOpen = read(filtersShown)
 
   if (!data) {
     return failure
@@ -154,36 +164,51 @@ export default function Panel() {
     <Stack gap="md">
       {/* A Stack, not a Toolbar: in a Toolbar arrow keys move between controls, which traps the cursor of the search field. */}
       <Stack gap="sm">
-        <Grid columns={2} gap="sm">
+        {/* One row: the chosen project names the field, the rest are icon buttons whose labels say what a press does. */}
+        <Row gap="xs" align="center">
           <Select
             label="Projekt"
+            labelHidden
             value={project}
             options={options}
             onChange={chooseProject}
           />
-          {/* A Select instead of tabs: five status tabs overflow the 220 to 320px sidebar. */}
-          <Select
-            label="Status"
-            value={status}
-            options={[
-              { value: ALL_STATUSES, label: 'Alle Status' },
-              ...COLUMNS.map(c => ({ value: c.status, label: `${c.label} (${count(c.status)})` }))
-            ]}
-            onChange={value => set(statusFilter, value)}
+          <IconButton
+            icon="link"
+            label={follow ? 'Projekt vom Workspace lösen' : 'Projekt dem Workspace folgen lassen'}
+            variant={follow ? 'outline' : 'ghost'}
+            tone={follow ? 'accent' : 'neutral'}
+            onPress={() => void setFollowFocus(!follow)}
           />
-        </Grid>
-        {/* Aligned to the end: the visible label sits above the field, the button belongs next to the field. */}
-        <Row gap="xs" align="end">
-          <Input
-            label="Tickets durchsuchen"
-            type="search"
-            placeholder="Titel, Schlüssel, Projekt"
-            value={query}
-            onChange={value => set(searchQuery, value)}
+          <IconButton
+            icon="filter"
+            label={filtersOpen ? 'Suche und Status ausblenden' : 'Suche und Status einblenden'}
+            variant={filtersOpen ? 'outline' : 'ghost'}
+            onPress={toggleFilters}
           />
           <IconButton icon="refresh" label="Issues neu laden" variant="ghost" onPress={loadBoard} />
         </Row>
-        <Switch label="Projekt folgt dem Workspace" checked={follow} onChange={on => void setFollowFocus(on)} />
+        {filtersOpen && (
+          <Grid columns={2} gap="sm">
+            <Input
+              label="Tickets durchsuchen"
+              type="search"
+              placeholder="Titel, Schlüssel, Projekt"
+              value={query}
+              onChange={value => set(searchQuery, value)}
+            />
+            {/* A Select instead of tabs: five status tabs overflow the 220 to 320px sidebar. */}
+            <Select
+              label="Status"
+              value={status}
+              options={[
+                { value: ALL_STATUSES, label: 'Alle Status' },
+                ...COLUMNS.map(c => ({ value: c.status, label: `${c.label} (${count(c.status)})` }))
+              ]}
+              onChange={value => set(statusFilter, value)}
+            />
+          </Grid>
+        )}
       </Stack>
       {data.unreadable.map(p => (
         <Callout key={p} tone="danger" icon="error" title={`${p}: Issues nicht lesbar`} />

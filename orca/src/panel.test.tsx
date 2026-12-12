@@ -30,6 +30,10 @@ const agent = (sessionId: string, state: SessionAgent['state'], terminalId = 't-
 
 const WAITING_TITLE = 'Formular-Validierung im Checkout'
 const rows = (view: Awaited<ReturnType<typeof mount>>, label: string) => view.findAll({ type: 'ListItem', label })
+const SHOW_FILTERS = 'Suche und Status einblenden'
+const HIDE_FILTERS = 'Suche und Status ausblenden'
+const FOLLOW_OFF = 'Projekt vom Workspace lösen'
+const FOLLOW_ON = 'Projekt dem Workspace folgen lassen'
 
 test('renders without errors or warnings, with waiting section, unknown status and dormant tickets', async () => {
   const { view } = await mountBoard()
@@ -51,6 +55,7 @@ test('the project filter narrows the list but the waiting section keeps all proj
 
 test('the status filter shows only that status', async () => {
   const { view } = await mountBoard()
+  await view.press({ type: 'IconButton', label: SHOW_FILTERS })
   await view.select({ type: 'Select', label: 'Status' }, 'in-review')
   assert.deepEqual(view.warnings, [])
   assert.ok(view.find({ type: 'ListItem', label: 'README überarbeiten' }), 'review ticket stays')
@@ -60,6 +65,7 @@ test('the status filter shows only that status', async () => {
 
 test('the search matches title, key and project', async () => {
   const { view } = await mountBoard()
+  await view.press({ type: 'IconButton', label: SHOW_FILTERS })
   await view.type({ type: 'Input' }, 'gh-91')
   assert.ok(view.find({ type: 'ListItem', label: 'README überarbeiten' }), 'found by key, ignoring case')
   assert.equal(rows(view, 'PHP 8.4 Kompatibilität').length, 0, 'other tickets are hidden')
@@ -224,6 +230,7 @@ test('a late answer for an issue no longer open does not replace the sessions of
 
 test('the status filter narrows the folded sections too and their rows open details', async () => {
   const { view } = await mountBoard()
+  await view.press({ type: 'IconButton', label: SHOW_FILTERS })
   await view.select({ type: 'Select', label: 'Status' }, 'analysis')
   assert.ok(view.find({ type: 'Collapsible', label: 'Ruhend (1)' }), 'only the dormant analysis ticket')
   assert.equal(view.findAll({ type: 'Collapsible', label: /^Status prüfen/ }).length, 0, 'unknown status has no place under a chosen status')
@@ -341,12 +348,12 @@ test('switched off, the project filter ignores focus changes; switched on again,
   const view = await mount(panel, { host })
   await view.settled()
   await view.select({ type: 'Select', label: 'Projekt' }, 'p-kunde-shop')
-  await view.toggle({ type: 'Switch', label: 'Projekt folgt dem Workspace' })
-  assert.equal(view.valueOf({ type: 'Switch', label: 'Projekt folgt dem Workspace' }), false)
+  await view.press({ type: 'IconButton', label: FOLLOW_OFF })
+  assert.ok(view.find({ type: 'IconButton', label: FOLLOW_ON }), 'the button now offers to follow again')
   await view.post('board.focus', { projectId: 'p-kunde-website' })
   assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'p-kunde-shop')
   focused = 'p-kunde-website'
-  await view.toggle({ type: 'Switch', label: 'Projekt folgt dem Workspace' })
+  await view.press({ type: 'IconButton', label: FOLLOW_ON })
   await view.settled()
   assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'p-kunde-website')
   await view.unmount()
@@ -364,7 +371,7 @@ test('switched on again while no project has the focus, the filter shows all pro
   const host = mockHost({ requests: { 'board.load': sampleBoard, 'board.focused': { projectId: null }, 'board.tracker': { tickets: [], failed: [], truncated: false, workspaceId: null } } })
   const view = await mount(panel, { host, persisted: { plugin: { followFocus: false, projectFilter: 'p-kunde-shop' } } })
   await view.settled()
-  await view.toggle({ type: 'Switch', label: 'Projekt folgt dem Workspace' })
+  await view.press({ type: 'IconButton', label: FOLLOW_ON })
   await view.settled()
   assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'all')
   await view.unmount()
@@ -438,13 +445,33 @@ test('only a row with agent state carries an icon, the section heading already n
   await view.unmount()
 })
 
-test('the search field and both filters show their labels, not only a value or placeholder', async () => {
+test('the filter bar is one row: project, follow, filters and reload; search and status wait behind the filter button', async () => {
   const { view } = await mountBoard()
-  for (const target of [{ type: 'Input', label: 'Tickets durchsuchen' }, { type: 'Select', label: 'Projekt' }, { type: 'Select', label: 'Status' }]) {
+  assert.equal(view.find({ type: 'Select', label: 'Projekt' })?.props.labelHidden, true, 'the chosen project names the field')
+  for (const label of [FOLLOW_OFF, SHOW_FILTERS, 'Issues neu laden']) assert.ok(view.find({ type: 'IconButton', label }), label)
+  assert.equal(view.find({ type: 'Input' }), null, 'no search field until asked for')
+  assert.equal(view.find({ type: 'Select', label: 'Status' }), null, 'no status filter until asked for')
+  assert.equal(view.find({ type: 'Switch' }), null, 'following the workspace is a button in the row, not a switch below it')
+  await view.unmount()
+})
+
+test('shown, search and status keep their visible labels; hidden again, they stop narrowing the list', async () => {
+  const { view } = await mountBoard()
+  await view.press({ type: 'IconButton', label: SHOW_FILTERS })
+  for (const target of [{ type: 'Input', label: 'Tickets durchsuchen' }, { type: 'Select', label: 'Status' }]) {
     const control = view.find(target)
     assert.ok(control, target.label)
     assert.notEqual(control.props.labelHidden, true, target.label)
   }
+  await view.type({ type: 'Input', label: 'Tickets durchsuchen' }, 'gh-91')
+  await view.select({ type: 'Select', label: 'Status' }, 'in-review')
+  assert.equal(rows(view, 'PHP 8.4 Kompatibilität').length, 0)
+  await view.press({ type: 'IconButton', label: HIDE_FILTERS })
+  assert.equal(view.find({ type: 'Input' }), null)
+  assert.ok(rows(view, 'PHP 8.4 Kompatibilität').length > 0, 'a hidden filter narrows nothing')
+  await view.press({ type: 'IconButton', label: SHOW_FILTERS })
+  assert.equal(view.valueOf({ type: 'Input', label: 'Tickets durchsuchen' }), '', 'shown again, the search starts empty')
+  assert.equal(view.valueOf({ type: 'Select', label: 'Status' }), 'all')
   await view.unmount()
 })
 
