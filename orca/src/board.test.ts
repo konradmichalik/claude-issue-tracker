@@ -16,6 +16,7 @@ test('a document whose branch is checked out in a workspace of its project takes
   const [issue] = board.issues
   assert.equal(issue.live, 'waiting', 'permission means the agent needs a person')
   assert.equal(issue.workspaceId, 'w-1')
+  assert.equal(issue.hasWorktree, true, 'the branch has a workspace of its own')
   assert.equal(issue.project, 'kunde-shop')
   assert.equal(issue.documentPath, '.issues/DEMO-1.md', 'editor.open takes a path inside the workspace')
   assert.equal(issue.documentWorkspaceId, 'w-main', 'the document lives in the main checkout')
@@ -41,6 +42,7 @@ test('without an exact branch match, or with two, a document has no state and op
     const [issue] = buildBoard([{ project, rows: [row()], dir: '' }], workspaces).issues
     assert.equal(issue.live, undefined)
     assert.equal(issue.workspaceId, 'w-main')
+    assert.equal(issue.hasWorktree, false, 'the main checkout is a fallback, not a worktree of the issue')
   }
 })
 

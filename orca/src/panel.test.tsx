@@ -31,6 +31,15 @@ const agent = (sessionId: string, state: SessionAgent['state'], terminalId = 't-
 const WAITING_TITLE = 'Formular-Validierung im Checkout'
 const rows = (view: Awaited<ReturnType<typeof mount>>, label: string) => view.findAll({ type: 'ListItem', label })
 const SHOW_FILTERS = 'Suche und Status einblenden'
+const waitingCallout = (view: Awaited<ReturnType<typeof mount>>) => view.find({ type: 'Callout', label: 'Claude wartet auf deine Antwort' })
+const calloutText = (view: Awaited<ReturnType<typeof mount>>) => {
+  const callout = waitingCallout(view)
+  return view.findAll({ type: 'Text' }).filter(x => callout && x.path.startsWith(`${callout.path}/`)).map(x => x.text).join(' | ')
+}
+const inList = (view: Awaited<ReturnType<typeof mount>>, list: string) => {
+  const section = view.find({ type: 'List', label: list })
+  return section ? view.findAll({ type: 'ListItem' }).filter(r => r.path.startsWith(`${section.path}/`)).map(r => r.props.title) : []
+}
 const HIDE_FILTERS = 'Suche und Status ausblenden'
 const FOLLOW_OFF = 'Projekt vom Workspace lösen'
 const FOLLOW_ON = 'Projekt dem Workspace folgen lassen'
@@ -39,16 +48,17 @@ test('renders without errors or warnings, with waiting section, unknown status a
   const { view } = await mountBoard()
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.warnings, [], 'Orca drops nothing it would warn about')
-  assert.equal(rows(view, WAITING_TITLE).length, 2, 'waiting ticket is listed on top, to reach the agent, and in its status group, to open the details')
+  assert.ok(waitingCallout(view), 'the waiting ticket stands on top, as the next thing to do')
+  assert.equal(rows(view, WAITING_TITLE).length, 0, 'and not a second time in the list')
   assert.ok(view.find({ type: 'Collapsible', label: 'Status prüfen (1)' }), 'unknown status is listed separately')
-  assert.ok(view.find({ type: 'Collapsible', label: 'Ruhend (4)' }), 'old tickets are folded away')
+  assert.ok(view.find({ type: 'Collapsible', label: 'Erledigt und ruhend (5)' }), 'done and old tickets are folded away')
   await view.unmount()
 })
 
-test('the project filter narrows the list but the waiting section keeps all projects', async () => {
+test('the project filter narrows the list but the waiting ticket on top keeps all projects', async () => {
   const { view } = await mountBoard()
   await view.select({ type: 'Select', label: 'Projekt' }, 'p-kunde-website')
-  assert.equal(rows(view, WAITING_TITLE).length, 1, 'only the waiting section still names it')
+  assert.match(calloutText(view), new RegExp(WAITING_TITLE), 'the waiting ticket of another project stays on top')
   assert.ok(view.find({ type: 'ListItem', label: 'Cache-Tags für die News-Liste' }), 'ticket from the chosen project stays')
   await view.unmount()
 })
@@ -74,23 +84,43 @@ test('the search matches title, key and project', async () => {
   await view.unmount()
 })
 
-test('a row says only key, agent state or age, and the project last; progress, parent and merge state wait in the details', async () => {
+test('a row says key, the one reason for its band, and the project last', async () => {
   const { view } = await mountBoard()
-  const working = view.find({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  assert.equal(working?.props.description, 'GH-88 · arbeitet · In Arbeit · typo3-ext-demo', 'agent state and status are text, the section heading names neither status')
-  const quiet = String(view.find({ type: 'ListItem', label: 'Sitemap ohne Archivseiten' })?.props.description)
-  assert.match(quiet, /^[\w-]+ · (heute|gestern|vor \d+ Tagen) · [^·]+$/)
+  const description = (title: string) => String(view.find({ type: 'ListItem', label: title })?.props.description)
+  assert.equal(description('PHP 8.4 Kompatibilität'), 'GH-88 · Agent arbeitet · In Arbeit · typo3-ext-demo')
+  assert.equal(description('Cache-Tags für die News-Liste'), 'DEMO-405 · Antwort ungelesen · Im Review · kunde-website')
+  assert.equal(description('Sitemap ohne Archivseiten'), 'DEMO-398 · In Arbeit, kein Agent · kunde-website', 'a worktree without an agent says so')
+  assert.match(description('Import aus dem Altsystem'), /^DEMO-420 · Analyse · (heute|gestern|vor \d+ Tagen) · kunde-website$/, 'not started yet: status and age')
   await view.unmount()
 })
 
-test('issues where an agent works or answered unread stand in their own section above the statuses, not in them', async () => {
+test('the list has three bands: what needs you, what runs, what comes next', async () => {
   const { view } = await mountBoard()
-  const section = view.find({ type: 'List', label: 'Agent aktiv' })
-  assert.ok(section, 'the section exists')
-  const inside = (title: string) => view.findAll({ type: 'ListItem', label: title }).map(r => r.path.startsWith(`${section!.path}/`))
-  assert.deepEqual(inside('PHP 8.4 Kompatibilität'), [true])
-  assert.deepEqual(inside('Cache-Tags für die News-Liste'), [true])
-  assert.deepEqual(inside('Sitemap ohne Archivseiten'), [false])
+  assert.deepEqual(inList(view, 'Braucht dich'), ['Cache-Tags für die News-Liste'], 'an unread answer needs you')
+  assert.deepEqual(inList(view, 'In Arbeit'), ['PHP 8.4 Kompatibilität', 'Sitemap ohne Archivseiten'], 'an agent works, or the issue has its own worktree')
+  assert.deepEqual(inList(view, 'Als Nächstes').sort(), ['Cache-Schicht vereinfachen', 'Import aus dem Altsystem', 'README überarbeiten'], 'no worktree yet')
+  assert.equal(rows(view, 'Footer-Links korrigieren').length, 0, 'a done ticket is folded away')
+  assert.equal(view.find({ type: 'List', label: 'Agent aktiv' }), null, 'no status sections any more')
+  await view.unmount()
+})
+
+test('a second waiting ticket stands under Braucht dich, also from another project than the chosen one', async () => {
+  const board = { ...sampleBoard, issues: sampleBoard.issues.map(i => (i.key === 'DEMO-420' ? { ...i, live: 'waiting' as const, updated: '2000-01-01' } : i)) }
+  const { view } = await mountBoard(undefined, board)
+  await view.select({ type: 'Select', label: 'Projekt' }, 'p-typo3-ext-demo')
+  assert.match(calloutText(view), new RegExp(WAITING_TITLE), 'the more recent one on top')
+  assert.deepEqual(inList(view, 'Braucht dich'), ['Import aus dem Altsystem'])
+  assert.equal(view.find({ type: 'ListItem', label: 'Import aus dem Altsystem' })?.props.description, 'DEMO-420 · Claude wartet · kunde-website')
+  await view.unmount()
+})
+
+test('the waiting ticket on top jumps to its agent or opens its details', async () => {
+  const { view, acts } = await mountBoard()
+  assert.match(calloutText(view), /^DEMO-412 · Formular-Validierung im Checkout · kunde-shop/)
+  await view.press({ type: 'Button', text: 'Zum Agenten' })
+  assert.deepEqual(acts, [{ kind: 'jump-to-agent', workspaceId: 'ws-DEMO-412' }])
+  await view.press({ type: 'Button', text: 'Details' })
+  assert.ok(view.find({ type: 'Heading', text: WAITING_TITLE }))
   await view.unmount()
 })
 
@@ -232,9 +262,9 @@ test('the status filter narrows the folded sections too and their rows open deta
   const { view } = await mountBoard()
   await view.press({ type: 'IconButton', label: SHOW_FILTERS })
   await view.select({ type: 'Select', label: 'Status' }, 'analysis')
-  assert.ok(view.find({ type: 'Collapsible', label: 'Ruhend (1)' }), 'only the dormant analysis ticket')
+  assert.ok(view.find({ type: 'Collapsible', label: 'Erledigt und ruhend (1)' }), 'only the dormant analysis ticket')
   assert.equal(view.findAll({ type: 'Collapsible', label: /^Status prüfen/ }).length, 0, 'unknown status has no place under a chosen status')
-  await view.toggle({ type: 'Collapsible', label: 'Ruhend (1)' })
+  await view.toggle({ type: 'Collapsible', label: 'Erledigt und ruhend (1)' })
   await view.press({ type: 'ListItem', label: 'CI auf neue Runner umstellen' })
   assert.ok(view.find({ type: 'Heading', text: 'CI auf neue Runner umstellen' }))
   await view.unmount()
@@ -320,11 +350,11 @@ test('only a web address gets the browser button', async () => {
   await view.unmount()
 })
 
-test('a waiting ticket without a workspace says why its row cannot be pressed', async () => {
+test('a waiting ticket without a workspace says why its agent cannot be reached', async () => {
   const board = { ...sampleBoard, issues: sampleBoard.issues.map(i => ({ ...i, workspaceId: null })) }
   const { view } = await mountBoard(undefined, board)
-  const [row] = rows(view, WAITING_TITLE)
-  assert.match(String(row.props.description), /^Kein Orca-Workspace/)
+  assert.match(calloutText(view), /Kein Orca-Workspace gefunden/)
+  assert.equal(view.find({ type: 'Button', text: 'Zum Agenten' })?.props.disabled, true)
   await view.unmount()
 })
 
@@ -332,7 +362,7 @@ test('the project filter follows the focused workspace, a manual choice holds un
   const { view } = await mountBoard()
   await view.post('board.focus', { projectId: 'p-kunde-website' })
   assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'p-kunde-website')
-  assert.equal(rows(view, WAITING_TITLE).length, 1, 'the waiting section still lists other projects')
+  assert.match(calloutText(view), new RegExp(WAITING_TITLE), 'the waiting ticket on top still comes from any project')
   await view.select({ type: 'Select', label: 'Projekt' }, 'all')
   await view.post('board.changed', {})
   await view.settled()
@@ -429,19 +459,18 @@ test('a tracker status that differs from the document gets its own row, an equal
   await view.unmount()
 })
 
-test('only a row with agent state carries an icon, the section heading already names the status, each section count takes its column tone', async () => {
+test('a row carries an icon only for an agent state or a worktree; only Braucht dich counts in the warning tone', async () => {
   const { view } = await mountBoard()
   const iconOf = (title: string) => view.find({ type: 'ListItem', label: title })?.props.icon
-  for (const title of ['Import aus dem Altsystem', 'Cache-Schicht vereinfachen', 'README überarbeiten', 'Footer-Links korrigieren']) {
-    assert.equal(iconOf(title), undefined, title)
-  }
+  for (const title of ['Import aus dem Altsystem', 'Cache-Schicht vereinfachen', 'README überarbeiten']) assert.equal(iconOf(title), undefined, title)
   assert.equal(iconOf('PHP 8.4 Kompatibilität'), 'agent')
   assert.equal(iconOf('Cache-Tags für die News-Liste'), 'info')
+  assert.equal(iconOf('Sitemap ohne Archivseiten'), 'branch')
   const toneOf = (label: string) => {
     const heading = view.find({ type: 'Heading', text: new RegExp(`^${label}`) })
     return view.findAll({ type: 'Badge' }).find(b => heading && b.path.startsWith(`${heading.path}/`))?.props.tone
   }
-  assert.deepEqual(['Analyse', 'In Arbeit', 'Im Review', 'Erledigt'].map(toneOf), ['neutral', 'neutral', 'neutral', 'success'])
+  assert.deepEqual(['Braucht dich', 'In Arbeit', 'Als Nächstes'].map(toneOf), ['warning', 'neutral', 'neutral'])
   await view.unmount()
 })
 

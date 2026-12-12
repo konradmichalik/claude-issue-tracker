@@ -1,29 +1,44 @@
-import { Badge, Heading, List, ListItem, Stack, type Tone } from 'orca'
+import { Badge, Heading, List, ListItem, Stack, Text, type IconName, type Tone } from 'orca'
 import type { Issue } from './board'
 import { LIVE, ageText, issueId, selectIssue, statusLabel } from './model'
 
-// Short enough to scan: the key you recognise a ticket by, then the agent state or else the age.
-// Progress, parent and merge state are in the details; the long project name goes last, where a
-// narrow sidebar cuts.
-// A row under "Agent aktiv" has no status heading above it, so it names its status.
-function description(issue: Issue, showProject: boolean): string {
-  const state = issue.live ? `${LIVE[issue.live].text} · ${statusLabel(issue.status)}` : ageText(issue.updated)
-  return [issue.key, state, showProject && issue.project].filter(Boolean).join(' · ')
+// The one reason that put the row in its band. A row that has not started yet says its status and
+// age instead. Progress, parent and merge state are in the details.
+function reason(issue: Issue): string {
+  const status = statusLabel(issue.status)
+  if (issue.live === 'waiting') return 'Claude wartet'
+  if (issue.live === 'unread') return `Antwort ungelesen · ${status}`
+  if (issue.live === 'working') return `Agent arbeitet · ${status}`
+  return issue.hasWorktree ? `${status}, kein Agent` : `${status} · ${ageText(issue.updated)}`
 }
 
-export function StatusSection({ column, issues, showProject }: { column: { label: string; tone: Tone }; issues: Issue[]; showProject: boolean }) {
+// An icon marks only a row with an agent state or a worktree, so a row not started yet stays quiet.
+function iconOf(issue: Issue): IconName | undefined {
+  if (issue.live) return LIVE[issue.live].icon
+  return issue.hasWorktree ? 'branch' : undefined
+}
+
+// The key you recognise a ticket by goes first; the long project name goes last, where a narrow
+// sidebar cuts.
+export function BandSection({ label, tone, hint, issues, showProject }: {
+  label: string
+  tone: Tone
+  hint?: string
+  issues: Issue[]
+  showProject: (issue: Issue) => boolean
+}) {
   if (issues.length === 0) return null
   return (
     <Stack gap="xs">
-      <Heading level={2}>{column.label} <Badge tone={column.tone}>{String(issues.length)}</Badge></Heading>
-      <List label={column.label}>
+      <Heading level={2}>{label} <Badge tone={tone}>{String(issues.length)}</Badge></Heading>
+      {hint && <Text size="xs" muted>{hint}</Text>}
+      <List label={label}>
         {issues.map(issue => (
           <ListItem
             key={issueId(issue)}
-            // The status is in the heading or the text; an icon marks only a row with an agent state.
-            {...(issue.live ? { icon: LIVE[issue.live].icon } : {})}
+            {...(iconOf(issue) ? { icon: iconOf(issue) } : {})}
             title={issue.title}
-            description={description(issue, showProject)}
+            description={[issue.key, reason(issue), showProject(issue) && issue.project].filter(Boolean).join(' · ')}
             onPress={() => selectIssue(issue)}
           />
         ))}

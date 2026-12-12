@@ -189,6 +189,17 @@ export function isDormant(issue: Issue): boolean {
   return ageInDays(issue.updated) >= (issue.status === 'done' ? DONE_DAYS : DORMANT_DAYS)
 }
 
+export type Band = 'attention' | 'working' | 'next'
+
+// The band says what to do next: answer, carry on, or start. A done or dormant issue has none,
+// unless its agent still works, waits or has news.
+export function bandOf(issue: Issue): Band | null {
+  if (issue.live === 'waiting' || issue.live === 'unread') return 'attention'
+  if (issue.live === 'working') return 'working'
+  if (issue.status === 'done' || isDormant(issue)) return null
+  return issue.hasWorktree ? 'working' : 'next'
+}
+
 const rank = (issue: Issue) => (issue.live ? LIVE[issue.live].rank : 3)
 
 export const byUrgency = (a: Issue, b: Issue) => rank(a) - rank(b) || b.updated.localeCompare(a.updated)
