@@ -53,6 +53,8 @@ export interface Issue extends Omit<Row, 'file' | 'sessions'> {
   live?: Live
   /** Where "open workspace", "jump to agent" and "resume" act: the branch's workspace, else the main checkout. */
   workspaceId: string | null
+  /** The branch is checked out in a workspace of its own; false when workspaceId is only the main checkout. */
+  hasWorktree: boolean
   /** `.issues/` lives in the main checkout, so the document opens there. */
   documentWorkspaceId: string | null
   /** Relative to the main checkout: `editor.open` refuses absolute paths. */
@@ -91,6 +93,7 @@ export function buildBoard(results: ProjectResult[], workspaces: Workspace[]): B
         ...(live ? { live } : {}),
         sessions: sessions.map(s => ({ ...s, workspaceId: onBranch(s.branch)?.id ?? null })),
         workspaceId: (match ?? main)?.id ?? null,
+        hasWorktree: !!match,
         documentWorkspaceId: main?.id ?? null,
         documentPath: main && result.dir.startsWith(`${main.path}/`) ? `${result.dir.slice(main.path.length + 1)}/${file}` : null
       })

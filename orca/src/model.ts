@@ -31,9 +31,18 @@ export const projectFilter = atom('projectFilter', ALL_PROJECTS, { persist: 'plu
 export const statusFilter = atom('statusFilter', ALL_STATUSES)
 export const followFocus = atom('followFocus', true, { persist: 'plugin' })
 export const searchQuery = atom('')
+/** Whether the second filter row (search and status) is shown. */
+export const filtersShown = atom(false)
 export const selectedKey = atom<string | null>(null)
 /** The open tracker tickets of one project, asked for only when that project is chosen. */
 export const tracker = atom<{ projectId: string; answer: TrackerAnswer | null; error: string | null; loading: boolean } | null>(null)
+/** The ticket the "Neuer Worktree" form is open for. */
+export interface CreateTarget { projectId: string; key: string; title: string; context: string; hasDocument: boolean; second: boolean }
+export const creating = atom<CreateTarget | null>(null)
+export const createName = atom('')
+export const createAgent = atom(true)
+export const createSetup = atom(true)
+export const createPending = atom(false)
 /** null until the open issue's agents have answered. */
 export const sessionAgents = atom<SessionAgent[] | null>(null)
 
@@ -187,6 +196,17 @@ export function isDormant(issue: Issue): boolean {
   return ageInDays(issue.updated) >= (issue.status === 'done' ? DONE_DAYS : DORMANT_DAYS)
 }
 
+export type Band = 'attention' | 'working' | 'next'
+
+// The band says what to do next: answer, carry on, or start. A done or dormant issue has none,
+// unless its agent still works, waits or has news.
+export function bandOf(issue: Issue): Band | null {
+  if (issue.live === 'waiting' || issue.live === 'unread') return 'attention'
+  if (issue.live === 'working') return 'working'
+  if (issue.status === 'done' || isDormant(issue)) return null
+  return issue.hasWorktree ? 'working' : 'next'
+}
+
 const rank = (issue: Issue) => (issue.live ? LIVE[issue.live].rank : 3)
 
 export const byUrgency = (a: Issue, b: Issue) => rank(a) - rank(b) || b.updated.localeCompare(a.updated)
@@ -213,4 +233,54 @@ export function projectOptions(list: Issue[]) {
       .sort((a, b) => (names.get(a) ?? '').localeCompare(names.get(b) ?? ''))
       .map(id => ({ value: id, label: `${names.get(id)} (${counts.get(id)})` }))
   ]
+}
+
+const UMLAUTS: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' }
+
+// The key first, as branches in these projects start, then the title as a slug. A second worktree
+// for the same ticket gets its own name, since a branch exists only once.
+export function worktreeName(key: string, title: string, second: boolean): string {
+  const slug = title.toLowerCase().replace(/[äöüß]/g, c => UMLAUTS[c]).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+  const base = [key, slug].filter(Boolean).join('-').slice(0, 60).replace(/-+$/, '')
+  return second ? `${base}-2` : base
+}
+
+export function openCreate(target: CreateTarget): void {
+  set(createName, worktreeName(target.key, target.title, target.second))
+  set(createAgent, true)
+  set(createSetup, true)
+  set(actionError, null)
+  set(creating, target)
+}
+
+export const cancelCreate = () => set(creating, null)
+
+// Created, the form closes onto the list: the worker's workspace.created event reloads the board,
+// which then lists the ticket under "In Arbeit". A failure keeps the form with what was typed.
+export async function createWorktree(): Promise<void> {
+  const target = read(creating)
+  if (!target || read(createPending)) return
+  set(createPending, true)
+  try {
+    const result = await plugin.request('board.act', {
+      kind: 'create-workspace',
+      projectId: target.projectId,
+      key: target.key,
+      name: read(createName),
+      startAgent: read(createAgent),
+      runSetup: read(createSetup),
+      hasDocument: target.hasDocument
+    })
+    if (result.ok) {
+      set(creating, null)
+      set(selectedKey, null)
+      set(actionError, null)
+    } else {
+      set(actionError, result.message || 'Worktree nicht angelegt')
+    }
+  } catch (error) {
+    set(actionError, (error as Error).message)
+  } finally {
+    set(createPending, false)
+  }
 }

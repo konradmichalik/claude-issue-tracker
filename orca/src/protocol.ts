@@ -1,12 +1,20 @@
 // The panel <-> worker contract, declared once: src/panel.tsx and src/worker.ts both read it.
 import type { Board } from './board'
 
+// A ticket key goes into the agent's first prompt, so only the shape of a tracker key or a local
+// slug gets through: no space or line break that could carry text beyond the key.
+export const TICKET_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+/** A worktree name Orca turns into a branch: no space, not starting with a dash. */
+export const WORKSPACE_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/
+
 export type BoardAction =
   | { kind: 'open-workspace'; workspaceId: string }
   | { kind: 'open-document'; workspaceId: string; path: string }
   | { kind: 'jump-to-agent'; workspaceId: string }
   | { kind: 'resume-session'; workspaceId: string; sessionId: string }
   | { kind: 'focus-terminal'; terminalId: string }
+  /** A new worktree for a ticket; startAgent runs /i:new, or /i:update when the ticket has a document. */
+  | { kind: 'create-workspace'; projectId: string; key: string; name: string; startAgent: boolean; runSetup: boolean; hasDocument: boolean }
 
 /** An agent in an Orca terminal that runs a known session. */
 export interface SessionAgent {
