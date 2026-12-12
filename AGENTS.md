@@ -18,7 +18,7 @@ This repository is the tooling itself. It ships as a Claude Code plugin (`.claud
 - `lib/`: the only code that talks to trackers or parses and writes issue Markdown (`ref.js`, `doc.js`, `normalize.js`, `cache.js`, `diff.js`, `render.js`, `recall.js`, `listing.js`, `query.js`, `migrate.js`, `adapters/{jira,github,redmine}.js`)
 - `docs/`: `cli-reference.md`, `commands.md`, `document-format.md`, `trackers.md`
 - `install.sh`, `uninstall.sh`: wrap the `claude plugin` install and uninstall commands
-- `orca/`: Orca sidebar panel "Issue Board" (TSX, Orca component catalog). A trusted worker (`src/worker.ts`) runs `bin/i list --json` in every local Orca project with `.issues/` and joins the rows with the workspaces' agent state (`src/board.ts`), and runs `bin/i query` for the one chosen project (`src/tracker-view.tsx`); `src/sample.ts` is the test fixture
+- `orca/`: Orca sidebar panel "Issue Board" (TSX, Orca component catalog). A trusted worker (`src/worker.ts`) runs `bin/i list --json` in every local Orca project with `.issues/` and joins the rows with the workspaces' agent state (`src/board.ts`), runs `bin/i query` for the one chosen project (`src/tracker-view.tsx`) and creates a worktree through `workspace.create` that starts Claude with `/i:new` or `/i:update` (`src/create-view.tsx`); `src/sample.ts` is the test fixture
 
 ## Architecture rules
 

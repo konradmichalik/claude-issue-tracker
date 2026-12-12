@@ -5,9 +5,10 @@ import {
 import type { Issue } from './board'
 import { DetailView } from './detail-view'
 import { BandSection } from './list-view'
-import { TrackerSection } from './tracker-view'
+import { CreateView } from './create-view'
+import { trackerRows } from './tracker-view'
 import {
-  ALL_PROJECTS, ALL_STATUSES, COLUMNS, DORMANT_DAYS, actionError, bandOf, board, byUrgency, filtersShown, isDormant, isKnownStatus,
+  ALL_PROJECTS, ALL_STATUSES, COLUMNS, DORMANT_DAYS, actionError, bandOf, board, byUrgency, creating, filtersShown, isDormant, isKnownStatus,
   chooseProject, focusProject, followFocus, setFollowFocus, issueId, loadBoard, selectIssue, loadFocus, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
   statusLabel
 } from './model'
@@ -71,12 +72,12 @@ const foldedDescription = (issue: Issue, showProject: boolean, state: string) =>
 
 // Sorted by the next step, not by status: what needs you, what runs, what has not started. The
 // status stays in each row's text and in the status filter.
-function Bands({ waiting, visible, showProject }: { waiting: Issue[]; visible: Issue[]; showProject: (issue: Issue) => boolean }) {
+function Bands({ waiting, visible, showProject, tracker }: { waiting: Issue[]; visible: Issue[]; showProject: (issue: Issue) => boolean; tracker: ReturnType<typeof trackerRows> }) {
   const inBand = (band: string) => visible.filter(i => i.live !== 'waiting' && bandOf(i) === band).sort(byUrgency)
   const attention = [...waiting, ...inBand('attention')]
   const working = inBand('working')
   const next = inBand('next')
-  if (attention.length + working.length + next.length === 0) {
+  if (attention.length + working.length + next.length + tracker.rows.length === 0 && !tracker.footer) {
     return (
       <EmptyState icon="search" title="Keine Tickets gefunden" description="Keine Tickets für die gewählten Filter">
         <Button size="sm" variant="outline" onPress={resetFilters}>Filter zurücksetzen</Button>
@@ -87,7 +88,7 @@ function Bands({ waiting, visible, showProject }: { waiting: Issue[]; visible: I
     <Stack gap="md">
       <BandSection label="Braucht dich" tone="warning" issues={attention} showProject={showProject} />
       <BandSection label="In Arbeit" tone="neutral" issues={working} showProject={showProject} />
-      <BandSection label="Als Nächstes" tone="neutral" hint="Noch ohne eigenen Worktree" issues={next} showProject={showProject} />
+      <BandSection label="Als Nächstes" tone="neutral" hint="Noch ohne eigenen Worktree" issues={next} showProject={showProject} extra={tracker.rows} footer={tracker.footer} />
     </Stack>
   )
 }
@@ -144,7 +145,15 @@ export default function Panel() {
     </Callout>
   )
 
-  // Details replace the list instead of opening beside it: the sidebar has no room for two panes.
+  // The form and the details replace the list instead of opening beside it: the sidebar has no room for two panes.
+  if (read(creating)) {
+    return (
+      <Stack gap="md">
+        {notice}
+        <CreateView />
+      </Stack>
+    )
+  }
   if (selected) {
     return (
       <Stack gap="md">
@@ -212,9 +221,12 @@ export default function Panel() {
 
       {firstWaiting && <WaitingCallout issue={firstWaiting} />}
 
-      <Bands waiting={waiting} visible={visible} showProject={showProject} />
-
-      {filtered && status === ALL_STATUSES && <TrackerSection projectId={project} issues={issues} query={query} />}
+      <Bands
+        waiting={waiting}
+        visible={visible}
+        showProject={showProject}
+        tracker={filtered && status === ALL_STATUSES ? trackerRows(project, issues, query) : { rows: [], footer: null }}
+      />
 
       {unknown.length > 0 && (
         <Collapsible title={`Status prüfen (${unknown.length})`} description="Status, den das Board nicht kennt">

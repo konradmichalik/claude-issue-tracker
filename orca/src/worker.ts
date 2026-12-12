@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { buildBoard, type Board, type Project, type ProjectResult, type Row, type Session, type Workspace } from './board'
-import type { BoardAction, SessionAgent, TrackerAnswer } from './protocol'
+import { TICKET_KEY, WORKSPACE_NAME, type BoardAction, type SessionAgent, type TrackerAnswer } from './protocol'
 
 const TIMEOUT_MS = 5000
 // bin/i query asks the tracker projects one after another, each with its own 30 s limit. The panel
@@ -159,11 +159,6 @@ async function resume(orca: OrcaWorkerApi, workspaceId: string, sessionId: strin
   const { started, terminalId } = await orca.host.call('agent.resume', { workspaceId, agent: 'claude', sessionId })
   if (!started) await orca.host.call('terminal.focus', { terminalId })
 }
-
-// The key goes into the agent's first prompt, so only the shape of a tracker key or a local slug
-// gets through: no space or line break that could carry text beyond the key.
-const TICKET_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
-const WORKSPACE_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/
 
 async function createWorkspace(orca: OrcaWorkerApi, action: Extract<BoardAction, { kind: 'create-workspace' }>) {
   if (!TICKET_KEY.test(action.key)) throw new Error('Der Ticket-Schlüssel hat eine unerwartete Form.')

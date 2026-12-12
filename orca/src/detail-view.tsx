@@ -1,6 +1,6 @@
 import { Badge, Button, Callout, Collapsible, Heading, KeyValue, List, ListItem, Markdown, Row, Skeleton, Stack, Text, read, set, type IconName } from 'orca'
 import type { Issue } from './board'
-import { LIVE, ageText, isWebUrl, openUrl, progressText, run, selectedKey, sessionAgents, sessionState, statusLabel, trackerLabel, type SessionState } from './model'
+import { LIVE, ageText, isWebUrl, openCreate, openUrl, progressText, run, selectedKey, sessionAgents, sessionState, statusLabel, trackerLabel, type SessionState } from './model'
 import type { BoardAction } from './protocol'
 
 // The source note ("(Quelle: Kommentar 27.11.)") matters in the document, not at a glance.
@@ -112,13 +112,21 @@ function Folded({ title, date, children }: { title: string; date?: string; child
   )
 }
 
-// One solid action: the agent while one runs or has news, else the ticket's own worktree. A waiting
-// agent has its button in the callout above. Without a worktree the main checkout is named as such.
+const createTarget = (issue: Issue, second: boolean) => ({
+  projectId: issue.projectId, key: issue.key, title: issue.title, context: `Dokument: ${statusLabel(issue.status)}`, hasDocument: true, second
+})
+
+// One solid action: the agent while one runs or has news, else the ticket's own worktree, else
+// creating one. A waiting agent has its button in the callout above. Without a worktree the main
+// checkout is named as such.
 function Actions({ issue }: { issue: Issue }) {
   const agent = issue.workspaceId && issue.hasWorktree && (issue.live === 'working' || issue.live === 'unread')
   const worktreeSolid = !agent && issue.live !== 'waiting'
   return (
     <Row gap="sm" wrap>
+      {!issue.hasWorktree && (
+        <Button variant="solid" size="xs" icon="add" tooltip="Worktree für dieses Ticket anlegen" onPress={() => openCreate(createTarget(issue, false))}>Worktree anlegen</Button>
+      )}
       {agent && issue.workspaceId && (
         <Button variant="solid" size="xs" icon="agent" tooltip="Zum Terminal des Agenten" onPress={run({ kind: 'jump-to-agent', workspaceId: issue.workspaceId })}>Zum Agenten</Button>
       )}
@@ -167,6 +175,11 @@ export function DetailView({ issue }: { issue: Issue }) {
         {issue.comment && <Folded title="Tracker-Kommentar" date={ageText(issue.comment.date)}>{issue.comment.text}</Folded>}
         <Sessions issue={issue} />
       </Stack>
+      {issue.hasWorktree && (
+        <Row>
+          <Button variant="ghost" size="sm" icon="add" onPress={() => openCreate(createTarget(issue, true))}>Zweiten Worktree anlegen</Button>
+        </Row>
+      )}
     </Stack>
   )
 }

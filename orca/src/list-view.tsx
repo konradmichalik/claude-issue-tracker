@@ -1,4 +1,4 @@
-import { Badge, Heading, List, ListItem, Stack, Text, type IconName, type Tone } from 'orca'
+import { Badge, Heading, List, ListItem, Stack, Text, type IconName, type OrcaElement, type Tone } from 'orca'
 import type { Issue } from './board'
 import { LIVE, ageText, issueId, selectIssue, statusLabel } from './model'
 
@@ -20,19 +20,24 @@ function iconOf(issue: Issue): IconName | undefined {
 
 // The key you recognise a ticket by goes first; the long project name goes last, where a narrow
 // sidebar cuts.
-export function BandSection({ label, tone, hint, issues, showProject }: {
+// `extra` are rows that are not documents (tracker tickets); `footer` keeps the band drawn even when
+// empty, for a control that must stay reachable.
+export function BandSection({ label, tone, hint, issues, showProject, extra = [], footer }: {
   label: string
   tone: Tone
   hint?: string
   issues: Issue[]
   showProject: (issue: Issue) => boolean
+  extra?: OrcaElement[]
+  footer?: OrcaElement | null
 }) {
-  if (issues.length === 0) return null
+  const count = issues.length + extra.length
+  if (count === 0 && !footer) return null
   return (
     <Stack gap="xs">
-      <Heading level={2}>{label} <Badge tone={tone}>{String(issues.length)}</Badge></Heading>
+      <Heading level={2}>{label} <Badge tone={tone}>{String(count)}</Badge></Heading>
       {hint && <Text size="xs" muted>{hint}</Text>}
-      <List label={label}>
+      {count > 0 && <List label={label}>
         {issues.map(issue => (
           <ListItem
             key={issueId(issue)}
@@ -42,7 +47,9 @@ export function BandSection({ label, tone, hint, issues, showProject }: {
             onPress={() => selectIssue(issue)}
           />
         ))}
-      </List>
+        {extra}
+      </List>}
+      {footer}
     </Stack>
   )
 }
