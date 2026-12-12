@@ -6,13 +6,20 @@ import type { BoardAction } from './protocol'
 // The source note ("(Quelle: Kommentar 27.11.)") matters in the document, not at a glance.
 const withoutSource = (text: string) => text.replace(/\s*\(Quelle:[^)]*\)\s*$/, '')
 
+// One row per source the ticket draws on: the document, the tracker (named, with its own status
+// word, which is not compared with the document's), the worktree and the agent.
 function facts(issue: Issue) {
-  const status = statusLabel(issue.status)
+  const local = issue.tracker === 'none'
+  const worktree = issue.hasWorktree && issue.branch
+    ? (issue.merged ? `${issue.branch} (gemergt)` : issue.branch)
+    : issue.branch ? `keiner, Branch ${issue.branch}` : 'keiner'
   return [
-    { label: 'Status', value: status },
-    issue.trackerStatus && issue.trackerStatus !== status && { label: 'Im Tracker', value: issue.trackerStatus },
-    { label: 'Tracker', value: trackerLabel(issue.tracker) },
-    issue.branch && { label: 'Branch', value: issue.merged ? `${issue.branch} (gemergt)` : issue.branch, tone: issue.merged ? 'success' as const : undefined },
+    { label: 'Dokument', value: statusLabel(issue.status) },
+    local
+      ? { label: 'Tracker', value: trackerLabel(issue.tracker) }
+      : { label: trackerLabel(issue.tracker), value: issue.trackerStatus ?? 'nicht abgeglichen' },
+    { label: 'Worktree', value: worktree, tone: issue.hasWorktree && issue.merged ? 'success' as const : undefined },
+    issue.live && { label: 'Agent', value: LIVE[issue.live].text, tone: LIVE[issue.live].tone },
     issue.parent && { label: 'Teil von', value: issue.parent },
     { label: 'Geändert', value: ageText(issue.updated) }
   ].filter(item => !!item)
@@ -105,11 +112,19 @@ function Folded({ title, date, children }: { title: string; date?: string; child
   )
 }
 
+// One solid action: the agent while one runs or has news, else the ticket's own worktree. A waiting
+// agent has its button in the callout above. Without a worktree the main checkout is named as such.
 function Actions({ issue }: { issue: Issue }) {
+  const agent = issue.workspaceId && issue.hasWorktree && (issue.live === 'working' || issue.live === 'unread')
+  const worktreeSolid = !agent && issue.live !== 'waiting'
   return (
     <Row gap="sm" wrap>
-      {issue.workspaceId && (
-        <Button variant="solid" size="xs" icon="folder" tooltip="Workspace in Orca öffnen" onPress={run({ kind: 'open-workspace', workspaceId: issue.workspaceId })}>Workspace</Button>
+      {agent && issue.workspaceId && (
+        <Button variant="solid" size="xs" icon="agent" tooltip="Zum Terminal des Agenten" onPress={run({ kind: 'jump-to-agent', workspaceId: issue.workspaceId })}>Zum Agenten</Button>
+      )}
+      {issue.workspaceId && (issue.hasWorktree
+        ? <Button variant={worktreeSolid ? 'solid' : 'outline'} size="xs" icon="branch" tooltip="Worktree des Tickets in Orca öffnen" onPress={run({ kind: 'open-workspace', workspaceId: issue.workspaceId })}>Worktree</Button>
+        : <Button variant="outline" size="xs" icon="folder" tooltip="Haupt-Checkout des Projekts öffnen" onPress={run({ kind: 'open-workspace', workspaceId: issue.workspaceId })}>Haupt-Checkout</Button>
       )}
       {issue.documentWorkspaceId && issue.documentPath && (
         <Button variant="outline" size="xs" icon="file-text" tooltip="Issue-Dokument im Editor öffnen" onPress={run({ kind: 'open-document', workspaceId: issue.documentWorkspaceId, path: issue.documentPath })}>Dokument</Button>

@@ -273,19 +273,35 @@ test('the status filter narrows the folded sections too and their rows open deta
 test('the detail actions reach the worker with the workspace of the ticket and its document', async () => {
   const { view, acts } = await mountBoard()
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  await view.press({ type: 'Button', text: 'Workspace' })
+  await view.press({ type: 'Button', text: 'Zum Agenten' })
+  await view.press({ type: 'Button', text: 'Worktree' })
   await view.press({ type: 'Button', text: 'Dokument' })
   assert.deepEqual(acts, [
+    { kind: 'jump-to-agent', workspaceId: 'ws-GH-88' },
     { kind: 'open-workspace', workspaceId: 'ws-GH-88' },
     { kind: 'open-document', workspaceId: 'ws-main-typo3-ext-demo', path: '.issues/GH-88.md' }
   ])
   await view.unmount()
 })
 
+test('one solid action per ticket: the agent while one runs, else its worktree; without one the main checkout says what it is', async () => {
+  const { view } = await mountBoard()
+  const actions = async (title: string) => {
+    await view.press({ type: 'ListItem', label: title })
+    const found = view.findAll({ type: 'Button' }).filter(b => ['Zum Agenten', 'Worktree', 'Haupt-Checkout'].includes(b.text)).map(b => `${b.text}:${b.props.variant}`)
+    await view.press({ type: 'Button', text: 'Zurück zur Liste' })
+    return found
+  }
+  assert.deepEqual(await actions('PHP 8.4 Kompatibilität'), ['Zum Agenten:solid', 'Worktree:outline'])
+  assert.deepEqual(await actions('Sitemap ohne Archivseiten'), ['Worktree:solid'])
+  assert.deepEqual(await actions('Import aus dem Altsystem'), ['Haupt-Checkout:outline'], 'no worktree yet: never call the main checkout one')
+  await view.unmount()
+})
+
 test('a failed action shows the reason the worker gave', async () => {
   const { view } = await mountBoard({ ok: false, message: 'Session unbekannt' })
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  await view.press({ type: 'Button', text: 'Workspace' })
+  await view.press({ type: 'Button', text: 'Worktree' })
   assert.ok(view.find({ type: 'Callout', label: 'Session unbekannt' }))
   await view.unmount()
 })
@@ -330,7 +346,7 @@ test('an action whose request fails shows the reason instead of nothing', async 
   const view = await mount(panel, { host })
   await view.settled()
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  await view.press({ type: 'Button', text: 'Workspace' })
+  await view.press({ type: 'Button', text: 'Worktree' })
   assert.ok(view.find({ type: 'Callout', label: /Worker neu gestartet/ }))
   await view.unmount()
 })
@@ -432,30 +448,26 @@ test('a list row leaves out that a document is local, the details say it', async
   await view.unmount()
 })
 
-test('the details name the tracker, or say the document is local only', async () => {
+test('Stand has one row per source: the document, the tracker by its name, the worktree and the agent', async () => {
   const { view } = await mountBoard()
-  const trackerOf = async (title: string) => {
+  const stand = async (title: string) => {
     await view.press({ type: 'ListItem', label: title })
     const items = view.find({ type: 'KeyValue', label: 'Stand' })?.props.items as { label: string; value: string }[]
     await view.press({ type: 'Button', text: 'Zurück zur Liste' })
-    return items.find(i => i.label === 'Tracker')?.value
+    return Object.fromEntries(items.filter(i => ['Dokument', 'Jira', 'GitHub', 'Tracker', 'Worktree', 'Agent'].includes(i.label)).map(i => [i.label, i.value]))
   }
-  assert.equal(await trackerOf('Import aus dem Altsystem'), 'Jira')
-  assert.equal(await trackerOf('PHP 8.4 Kompatibilität'), 'GitHub')
-  assert.equal(await trackerOf('Cache-Schicht vereinfachen'), 'keiner, nur lokal')
+  assert.deepEqual(await stand('PHP 8.4 Kompatibilität'), { Dokument: 'In Arbeit', GitHub: 'open', Worktree: 'feature/GH-88-php84', Agent: 'arbeitet' })
+  assert.deepEqual(await stand('Sitemap ohne Archivseiten'), { Dokument: 'In Arbeit', Jira: 'nicht abgeglichen', Worktree: 'bugfix/DEMO-398-sitemap-archive (gemergt)' })
+  assert.deepEqual(await stand('Cache-Schicht vereinfachen'), { Dokument: 'In Arbeit', Tracker: 'keiner, nur lokal', Worktree: 'keiner' })
   await view.unmount()
 })
 
-test('a tracker status that differs from the document gets its own row, an equal one none', async () => {
-  const { view } = await mountBoard()
-  const rowsOf = async (title: string) => {
-    await view.press({ type: 'ListItem', label: title })
-    const items = view.find({ type: 'KeyValue', label: 'Stand' })?.props.items as { label: string; value: string }[]
-    await view.press({ type: 'Button', text: 'Zurück zur Liste' })
-    return items.filter(i => i.label === 'Im Tracker').map(i => i.value)
-  }
-  assert.deepEqual(await rowsOf('PHP 8.4 Kompatibilität'), ['open'])
-  assert.deepEqual(await rowsOf('README überarbeiten'), [])
+test('a branch without a worktree of its own is named, but not as the worktree', async () => {
+  const board = { ...sampleBoard, issues: sampleBoard.issues.map(i => (i.key === 'DEMO-420' ? { ...i, branch: 'feature/DEMO-420-import' } : i)) }
+  const { view } = await mountBoard(undefined, board)
+  await view.press({ type: 'ListItem', label: 'Import aus dem Altsystem' })
+  const items = view.find({ type: 'KeyValue', label: 'Stand' })?.props.items as { label: string; value: string }[]
+  assert.equal(items.find(i => i.label === 'Worktree')?.value, 'keiner, Branch feature/DEMO-420-import')
   await view.unmount()
 })
 
@@ -520,7 +532,7 @@ test('the details draw the next step as an accent callout and the actions with i
   const next = view.find({ type: 'Callout', label: 'Weiter' })
   assert.equal(next?.props.tone, 'accent')
   assert.ok(view.find({ text: 'Rector-Lauf auswerten' }))
-  assert.deepEqual(['Workspace', 'Dokument', 'Ticket'].map(text => view.find({ type: 'Button', text })?.props.icon), ['folder', 'file-text', 'open-external'])
+  assert.deepEqual(['Zum Agenten', 'Worktree', 'Dokument', 'Ticket'].map(text => view.find({ type: 'Button', text })?.props.icon), ['agent', 'branch', 'file-text', 'open-external'])
   await view.unmount()
 })
 
