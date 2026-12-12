@@ -7,6 +7,8 @@ export type BoardAction =
   | { kind: 'jump-to-agent'; workspaceId: string }
   | { kind: 'resume-session'; workspaceId: string; sessionId: string }
   | { kind: 'focus-terminal'; terminalId: string }
+  /** A new worktree for a ticket; startAgent runs /i:new, or /i:update when the ticket has a document. */
+  | { kind: 'create-workspace'; projectId: string; key: string; name: string; startAgent: boolean; runSetup: boolean; hasDocument: boolean }
 
 /** An agent in an Orca terminal that runs a known session. */
 export interface SessionAgent {

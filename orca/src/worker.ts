@@ -160,6 +160,26 @@ async function resume(orca: OrcaWorkerApi, workspaceId: string, sessionId: strin
   if (!started) await orca.host.call('terminal.focus', { terminalId })
 }
 
+// The key goes into the agent's first prompt, so only the shape of a tracker key or a local slug
+// gets through: no space or line break that could carry text beyond the key.
+const TICKET_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+const WORKSPACE_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/
+
+async function createWorkspace(orca: OrcaWorkerApi, action: Extract<BoardAction, { kind: 'create-workspace' }>) {
+  if (!TICKET_KEY.test(action.key)) throw new Error('Der Ticket-Schlüssel hat eine unerwartete Form.')
+  if (!WORKSPACE_NAME.test(action.name)) throw new Error('Name: nur Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich und Schrägstrich, beginnend mit Buchstabe oder Ziffer.')
+  const { projects } = await orca.host.call('project.list', {})
+  const project = projects.find(p => p.id === action.projectId && p.hostId === 'local' && p.kind === 'git')
+  if (!project) throw new Error('Projekt nicht gefunden')
+  await orca.host.call('workspace.create', {
+    projectId: project.id,
+    name: action.name,
+    open: true,
+    ...(action.runSetup ? {} : { setup: 'skip' as const }),
+    ...(action.startAgent ? { agent: 'claude', prompt: `/i:${action.hasDocument ? 'update' : 'new'} ${action.key}` } : {})
+  })
+}
+
 // A workspace removed meanwhile is skipped: its sessions then show as not open.
 async function sessionAgents(orca: OrcaWorkerApi, workspaceIds: string[]): Promise<SessionAgent[]> {
   const lists = await Promise.all(workspaceIds.map(async workspaceId => {
@@ -179,6 +199,7 @@ async function act(orca: OrcaWorkerApi, action: BoardAction) {
     case 'open-document': return orca.host.call('editor.open', { workspaceId: action.workspaceId, path: action.path })
     case 'jump-to-agent': return jumpToAgent(orca, action.workspaceId)
     case 'resume-session': return resume(orca, action.workspaceId, action.sessionId)
+    case 'create-workspace': return createWorkspace(orca, action)
     case 'focus-terminal': {
       const { focused } = await orca.host.call('terminal.focus', { terminalId: action.terminalId })
       if (!focused) throw new Error('Das Terminal ließ sich nicht in den Vordergrund holen.')
