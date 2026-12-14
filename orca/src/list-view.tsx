@@ -60,7 +60,7 @@ export function BandSection({ label, tone, hint, issues, showProject, extra = []
       {hint && <Text size="xs" muted>{hint}</Text>}
       {count > 0 && <List label={label}>{items.slice(0, limit)}</List>}
       {fold && items.length > BAND_PREVIEW && (
-        <Button size="sm" variant="ghost" onPress={fold.toggle}>{fold.expanded ? 'Weniger zeigen' : `${hidden} weitere zeigen`}</Button>
+        <Button size="sm" variant="outline" onPress={fold.toggle}>{fold.expanded ? 'Weniger zeigen' : `${hidden} weitere zeigen`}</Button>
       )}
       {footer}
     </Stack>
