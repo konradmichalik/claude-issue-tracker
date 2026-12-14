@@ -30,27 +30,42 @@ const agent = (sessionId: string, state: SessionAgent['state'], terminalId = 't-
 
 const WAITING_TITLE = 'Formular-Validierung im Checkout'
 const rows = (view: Awaited<ReturnType<typeof mount>>, label: string) => view.findAll({ type: 'ListItem', label })
+const SHOW_FILTERS = 'Suche und Status einblenden'
+const waitingCallout = (view: Awaited<ReturnType<typeof mount>>) => view.find({ type: 'Callout', label: 'Claude wartet auf deine Antwort' })
+const calloutText = (view: Awaited<ReturnType<typeof mount>>) => {
+  const callout = waitingCallout(view)
+  return view.findAll({ type: 'Text' }).filter(x => callout && x.path.startsWith(`${callout.path}/`)).map(x => x.text).join(' | ')
+}
+const inList = (view: Awaited<ReturnType<typeof mount>>, list: string) => {
+  const section = view.find({ type: 'List', label: list })
+  return section ? view.findAll({ type: 'ListItem' }).filter(r => r.path.startsWith(`${section.path}/`)).map(r => r.props.title) : []
+}
+const HIDE_FILTERS = 'Suche und Status ausblenden'
+const FOLLOW_OFF = 'Projekt vom Workspace lösen'
+const FOLLOW_ON = 'Projekt dem Workspace folgen lassen'
 
 test('renders without errors or warnings, with waiting section, unknown status and dormant tickets', async () => {
   const { view } = await mountBoard()
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.warnings, [], 'Orca drops nothing it would warn about')
-  assert.equal(rows(view, WAITING_TITLE).length, 2, 'waiting ticket is listed on top, to reach the agent, and in its status group, to open the details')
+  assert.ok(waitingCallout(view), 'the waiting ticket stands on top, as the next thing to do')
+  assert.equal(rows(view, WAITING_TITLE).length, 0, 'and not a second time in the list')
   assert.ok(view.find({ type: 'Collapsible', label: 'Status prüfen (1)' }), 'unknown status is listed separately')
-  assert.ok(view.find({ type: 'Collapsible', label: 'Ruhend (4)' }), 'old tickets are folded away')
+  assert.ok(view.find({ type: 'Collapsible', label: 'Erledigt und ruhend (5)' }), 'done and old tickets are folded away')
   await view.unmount()
 })
 
-test('the project filter narrows the list but the waiting section keeps all projects', async () => {
+test('the project filter narrows the list but the waiting ticket on top keeps all projects', async () => {
   const { view } = await mountBoard()
   await view.select({ type: 'Select', label: 'Projekt' }, 'p-kunde-website')
-  assert.equal(rows(view, WAITING_TITLE).length, 1, 'only the waiting section still names it')
+  assert.match(calloutText(view), new RegExp(WAITING_TITLE), 'the waiting ticket of another project stays on top')
   assert.ok(view.find({ type: 'ListItem', label: 'Cache-Tags für die News-Liste' }), 'ticket from the chosen project stays')
   await view.unmount()
 })
 
 test('the status filter shows only that status', async () => {
   const { view } = await mountBoard()
+  await view.press({ type: 'IconButton', label: SHOW_FILTERS })
   await view.select({ type: 'Select', label: 'Status' }, 'in-review')
   assert.deepEqual(view.warnings, [])
   assert.ok(view.find({ type: 'ListItem', label: 'README überarbeiten' }), 'review ticket stays')
@@ -60,6 +75,7 @@ test('the status filter shows only that status', async () => {
 
 test('the search matches title, key and project', async () => {
   const { view } = await mountBoard()
+  await view.press({ type: 'IconButton', label: SHOW_FILTERS })
   await view.type({ type: 'Input' }, 'gh-91')
   assert.ok(view.find({ type: 'ListItem', label: 'README überarbeiten' }), 'found by key, ignoring case')
   assert.equal(rows(view, 'PHP 8.4 Kompatibilität').length, 0, 'other tickets are hidden')
@@ -68,23 +84,43 @@ test('the search matches title, key and project', async () => {
   await view.unmount()
 })
 
-test('a row says only key, agent state or age, and the project last; progress, parent and merge state wait in the details', async () => {
+test('a row says key, the one reason for its band, and the project last', async () => {
   const { view } = await mountBoard()
-  const working = view.find({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  assert.equal(working?.props.description, 'GH-88 · arbeitet · In Arbeit · typo3-ext-demo', 'agent state and status are text, the section heading names neither status')
-  const quiet = String(view.find({ type: 'ListItem', label: 'Sitemap ohne Archivseiten' })?.props.description)
-  assert.match(quiet, /^[\w-]+ · (heute|gestern|vor \d+ Tagen) · [^·]+$/)
+  const description = (title: string) => String(view.find({ type: 'ListItem', label: title })?.props.description)
+  assert.equal(description('PHP 8.4 Kompatibilität'), 'GH-88 · Agent arbeitet · In Arbeit · typo3-ext-demo')
+  assert.equal(description('Cache-Tags für die News-Liste'), 'DEMO-405 · Antwort ungelesen · Im Review · kunde-website')
+  assert.equal(description('Sitemap ohne Archivseiten'), 'DEMO-398 · In Arbeit, kein Agent · kunde-website', 'a worktree without an agent says so')
+  assert.match(description('Import aus dem Altsystem'), /^DEMO-420 · Analyse · (heute|gestern|vor \d+ Tagen) · kunde-website$/, 'not started yet: status and age')
   await view.unmount()
 })
 
-test('issues where an agent works or answered unread stand in their own section above the statuses, not in them', async () => {
+test('the list has three bands: what needs you, what runs, what comes next', async () => {
   const { view } = await mountBoard()
-  const section = view.find({ type: 'List', label: 'Agent aktiv' })
-  assert.ok(section, 'the section exists')
-  const inside = (title: string) => view.findAll({ type: 'ListItem', label: title }).map(r => r.path.startsWith(`${section!.path}/`))
-  assert.deepEqual(inside('PHP 8.4 Kompatibilität'), [true])
-  assert.deepEqual(inside('Cache-Tags für die News-Liste'), [true])
-  assert.deepEqual(inside('Sitemap ohne Archivseiten'), [false])
+  assert.deepEqual(inList(view, 'Braucht dich'), ['Cache-Tags für die News-Liste'], 'an unread answer needs you')
+  assert.deepEqual(inList(view, 'In Arbeit'), ['PHP 8.4 Kompatibilität', 'Sitemap ohne Archivseiten'], 'an agent works, or the issue has its own worktree')
+  assert.deepEqual(inList(view, 'Als Nächstes').sort(), ['Cache-Schicht vereinfachen', 'Import aus dem Altsystem', 'README überarbeiten'], 'no worktree yet')
+  assert.equal(rows(view, 'Footer-Links korrigieren').length, 0, 'a done ticket is folded away')
+  assert.equal(view.find({ type: 'List', label: 'Agent aktiv' }), null, 'no status sections any more')
+  await view.unmount()
+})
+
+test('a second waiting ticket stands under Braucht dich, also from another project than the chosen one', async () => {
+  const board = { ...sampleBoard, issues: sampleBoard.issues.map(i => (i.key === 'DEMO-420' ? { ...i, live: 'waiting' as const, updated: '2000-01-01' } : i)) }
+  const { view } = await mountBoard(undefined, board)
+  await view.select({ type: 'Select', label: 'Projekt' }, 'p-typo3-ext-demo')
+  assert.match(calloutText(view), new RegExp(WAITING_TITLE), 'the more recent one on top')
+  assert.deepEqual(inList(view, 'Braucht dich'), ['Import aus dem Altsystem'])
+  assert.equal(view.find({ type: 'ListItem', label: 'Import aus dem Altsystem' })?.props.description, 'DEMO-420 · Claude wartet · kunde-website')
+  await view.unmount()
+})
+
+test('the waiting ticket on top jumps to its agent or opens its details', async () => {
+  const { view, acts } = await mountBoard()
+  assert.match(calloutText(view), /^DEMO-412 · Formular-Validierung im Checkout · kunde-shop/)
+  await view.press({ type: 'Button', text: 'Zum Agenten' })
+  assert.deepEqual(acts, [{ kind: 'jump-to-agent', workspaceId: 'ws-DEMO-412' }])
+  await view.press({ type: 'Button', text: 'Details' })
+  assert.ok(view.find({ type: 'Heading', text: WAITING_TITLE }))
   await view.unmount()
 })
 
@@ -224,10 +260,11 @@ test('a late answer for an issue no longer open does not replace the sessions of
 
 test('the status filter narrows the folded sections too and their rows open details', async () => {
   const { view } = await mountBoard()
+  await view.press({ type: 'IconButton', label: SHOW_FILTERS })
   await view.select({ type: 'Select', label: 'Status' }, 'analysis')
-  assert.ok(view.find({ type: 'Collapsible', label: 'Ruhend (1)' }), 'only the dormant analysis ticket')
+  assert.ok(view.find({ type: 'Collapsible', label: 'Erledigt und ruhend (1)' }), 'only the dormant analysis ticket')
   assert.equal(view.findAll({ type: 'Collapsible', label: /^Status prüfen/ }).length, 0, 'unknown status has no place under a chosen status')
-  await view.toggle({ type: 'Collapsible', label: 'Ruhend (1)' })
+  await view.toggle({ type: 'Collapsible', label: 'Erledigt und ruhend (1)' })
   await view.press({ type: 'ListItem', label: 'CI auf neue Runner umstellen' })
   assert.ok(view.find({ type: 'Heading', text: 'CI auf neue Runner umstellen' }))
   await view.unmount()
@@ -236,19 +273,35 @@ test('the status filter narrows the folded sections too and their rows open deta
 test('the detail actions reach the worker with the workspace of the ticket and its document', async () => {
   const { view, acts } = await mountBoard()
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  await view.press({ type: 'Button', text: 'Workspace' })
+  await view.press({ type: 'Button', text: 'Zum Agenten' })
+  await view.press({ type: 'Button', text: 'Worktree' })
   await view.press({ type: 'Button', text: 'Dokument' })
   assert.deepEqual(acts, [
+    { kind: 'jump-to-agent', workspaceId: 'ws-GH-88' },
     { kind: 'open-workspace', workspaceId: 'ws-GH-88' },
     { kind: 'open-document', workspaceId: 'ws-main-typo3-ext-demo', path: '.issues/GH-88.md' }
   ])
   await view.unmount()
 })
 
+test('one solid action per ticket: the agent while one runs, else its worktree; without one the main checkout says what it is', async () => {
+  const { view } = await mountBoard()
+  const actions = async (title: string) => {
+    await view.press({ type: 'ListItem', label: title })
+    const found = view.findAll({ type: 'Button' }).filter(b => ['Zum Agenten', 'Worktree', 'Haupt-Checkout'].includes(b.text)).map(b => `${b.text}:${b.props.variant}`)
+    await view.press({ type: 'Button', text: 'Zurück zur Liste' })
+    return found
+  }
+  assert.deepEqual(await actions('PHP 8.4 Kompatibilität'), ['Zum Agenten:solid', 'Worktree:outline'])
+  assert.deepEqual(await actions('Sitemap ohne Archivseiten'), ['Worktree:solid'])
+  assert.deepEqual(await actions('Import aus dem Altsystem'), ['Haupt-Checkout:outline'], 'no worktree yet: never call the main checkout one')
+  await view.unmount()
+})
+
 test('a failed action shows the reason the worker gave', async () => {
   const { view } = await mountBoard({ ok: false, message: 'Session unbekannt' })
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  await view.press({ type: 'Button', text: 'Workspace' })
+  await view.press({ type: 'Button', text: 'Worktree' })
   assert.ok(view.find({ type: 'Callout', label: 'Session unbekannt' }))
   await view.unmount()
 })
@@ -293,7 +346,7 @@ test('an action whose request fails shows the reason instead of nothing', async 
   const view = await mount(panel, { host })
   await view.settled()
   await view.press({ type: 'ListItem', label: 'PHP 8.4 Kompatibilität' })
-  await view.press({ type: 'Button', text: 'Workspace' })
+  await view.press({ type: 'Button', text: 'Worktree' })
   assert.ok(view.find({ type: 'Callout', label: /Worker neu gestartet/ }))
   await view.unmount()
 })
@@ -313,11 +366,11 @@ test('only a web address gets the browser button', async () => {
   await view.unmount()
 })
 
-test('a waiting ticket without a workspace says why its row cannot be pressed', async () => {
+test('a waiting ticket without a workspace says why its agent cannot be reached', async () => {
   const board = { ...sampleBoard, issues: sampleBoard.issues.map(i => ({ ...i, workspaceId: null })) }
   const { view } = await mountBoard(undefined, board)
-  const [row] = rows(view, WAITING_TITLE)
-  assert.match(String(row.props.description), /^Kein Orca-Workspace/)
+  assert.match(calloutText(view), /Kein Orca-Workspace gefunden/)
+  assert.equal(view.find({ type: 'Button', text: 'Zum Agenten' })?.props.disabled, true)
   await view.unmount()
 })
 
@@ -325,7 +378,7 @@ test('the project filter follows the focused workspace, a manual choice holds un
   const { view } = await mountBoard()
   await view.post('board.focus', { projectId: 'p-kunde-website' })
   assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'p-kunde-website')
-  assert.equal(rows(view, WAITING_TITLE).length, 1, 'the waiting section still lists other projects')
+  assert.match(calloutText(view), new RegExp(WAITING_TITLE), 'the waiting ticket on top still comes from any project')
   await view.select({ type: 'Select', label: 'Projekt' }, 'all')
   await view.post('board.changed', {})
   await view.settled()
@@ -341,12 +394,12 @@ test('switched off, the project filter ignores focus changes; switched on again,
   const view = await mount(panel, { host })
   await view.settled()
   await view.select({ type: 'Select', label: 'Projekt' }, 'p-kunde-shop')
-  await view.toggle({ type: 'Switch', label: 'Projekt folgt dem Workspace' })
-  assert.equal(view.valueOf({ type: 'Switch', label: 'Projekt folgt dem Workspace' }), false)
+  await view.press({ type: 'IconButton', label: FOLLOW_OFF })
+  assert.ok(view.find({ type: 'IconButton', label: FOLLOW_ON }), 'the button now offers to follow again')
   await view.post('board.focus', { projectId: 'p-kunde-website' })
   assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'p-kunde-shop')
   focused = 'p-kunde-website'
-  await view.toggle({ type: 'Switch', label: 'Projekt folgt dem Workspace' })
+  await view.press({ type: 'IconButton', label: FOLLOW_ON })
   await view.settled()
   assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'p-kunde-website')
   await view.unmount()
@@ -364,7 +417,7 @@ test('switched on again while no project has the focus, the filter shows all pro
   const host = mockHost({ requests: { 'board.load': sampleBoard, 'board.focused': { projectId: null }, 'board.tracker': { tickets: [], failed: [], truncated: false, workspaceId: null } } })
   const view = await mount(panel, { host, persisted: { plugin: { followFocus: false, projectFilter: 'p-kunde-shop' } } })
   await view.settled()
-  await view.toggle({ type: 'Switch', label: 'Projekt folgt dem Workspace' })
+  await view.press({ type: 'IconButton', label: FOLLOW_ON })
   await view.settled()
   assert.equal(view.valueOf({ type: 'Select', label: 'Projekt' }), 'all')
   await view.unmount()
@@ -395,56 +448,71 @@ test('a list row leaves out that a document is local, the details say it', async
   await view.unmount()
 })
 
-test('the details name the tracker, or say the document is local only', async () => {
+test('Stand has one row per source: the document, the tracker by its name, the worktree and the agent', async () => {
   const { view } = await mountBoard()
-  const trackerOf = async (title: string) => {
+  const stand = async (title: string) => {
     await view.press({ type: 'ListItem', label: title })
     const items = view.find({ type: 'KeyValue', label: 'Stand' })?.props.items as { label: string; value: string }[]
     await view.press({ type: 'Button', text: 'Zurück zur Liste' })
-    return items.find(i => i.label === 'Tracker')?.value
+    return Object.fromEntries(items.filter(i => ['Dokument', 'Jira', 'GitHub', 'Tracker', 'Worktree', 'Agent'].includes(i.label)).map(i => [i.label, i.value]))
   }
-  assert.equal(await trackerOf('Import aus dem Altsystem'), 'Jira')
-  assert.equal(await trackerOf('PHP 8.4 Kompatibilität'), 'GitHub')
-  assert.equal(await trackerOf('Cache-Schicht vereinfachen'), 'keiner, nur lokal')
+  assert.deepEqual(await stand('PHP 8.4 Kompatibilität'), { Dokument: 'In Arbeit', GitHub: 'open', Worktree: 'feature/GH-88-php84', Agent: 'arbeitet' })
+  assert.deepEqual(await stand('Sitemap ohne Archivseiten'), { Dokument: 'In Arbeit', Jira: 'nicht abgeglichen', Worktree: 'bugfix/DEMO-398-sitemap-archive (gemergt)' })
+  assert.deepEqual(await stand('Cache-Schicht vereinfachen'), { Dokument: 'In Arbeit', Tracker: 'keiner, nur lokal', Worktree: 'keiner' })
   await view.unmount()
 })
 
-test('a tracker status that differs from the document gets its own row, an equal one none', async () => {
-  const { view } = await mountBoard()
-  const rowsOf = async (title: string) => {
-    await view.press({ type: 'ListItem', label: title })
-    const items = view.find({ type: 'KeyValue', label: 'Stand' })?.props.items as { label: string; value: string }[]
-    await view.press({ type: 'Button', text: 'Zurück zur Liste' })
-    return items.filter(i => i.label === 'Im Tracker').map(i => i.value)
-  }
-  assert.deepEqual(await rowsOf('PHP 8.4 Kompatibilität'), ['open'])
-  assert.deepEqual(await rowsOf('README überarbeiten'), [])
+test('a branch without a worktree of its own is named, but not as the worktree', async () => {
+  const board = { ...sampleBoard, issues: sampleBoard.issues.map(i => (i.key === 'DEMO-420' ? { ...i, branch: 'feature/DEMO-420-import' } : i)) }
+  const { view } = await mountBoard(undefined, board)
+  await view.press({ type: 'ListItem', label: 'Import aus dem Altsystem' })
+  const items = view.find({ type: 'KeyValue', label: 'Stand' })?.props.items as { label: string; value: string }[]
+  assert.equal(items.find(i => i.label === 'Worktree')?.value, 'keiner, Branch feature/DEMO-420-import')
   await view.unmount()
 })
 
-test('only a row with agent state carries an icon, the section heading already names the status, each section count takes its column tone', async () => {
+test('a row carries an icon only for an agent state or a worktree; only Braucht dich counts in the warning tone', async () => {
   const { view } = await mountBoard()
   const iconOf = (title: string) => view.find({ type: 'ListItem', label: title })?.props.icon
-  for (const title of ['Import aus dem Altsystem', 'Cache-Schicht vereinfachen', 'README überarbeiten', 'Footer-Links korrigieren']) {
-    assert.equal(iconOf(title), undefined, title)
-  }
+  for (const title of ['Import aus dem Altsystem', 'Cache-Schicht vereinfachen', 'README überarbeiten']) assert.equal(iconOf(title), undefined, title)
   assert.equal(iconOf('PHP 8.4 Kompatibilität'), 'agent')
   assert.equal(iconOf('Cache-Tags für die News-Liste'), 'info')
+  assert.equal(iconOf('Sitemap ohne Archivseiten'), 'branch')
   const toneOf = (label: string) => {
     const heading = view.find({ type: 'Heading', text: new RegExp(`^${label}`) })
     return view.findAll({ type: 'Badge' }).find(b => heading && b.path.startsWith(`${heading.path}/`))?.props.tone
   }
-  assert.deepEqual(['Analyse', 'In Arbeit', 'Im Review', 'Erledigt'].map(toneOf), ['neutral', 'neutral', 'neutral', 'success'])
+  assert.deepEqual(['Braucht dich', 'In Arbeit', 'Als Nächstes'].map(toneOf), ['warning', 'neutral', 'neutral'])
   await view.unmount()
 })
 
-test('the search field and both filters show their labels, not only a value or placeholder', async () => {
+test('the filter bar is one row: project, follow, filters and reload; search and status wait behind the filter button', async () => {
   const { view } = await mountBoard()
-  for (const target of [{ type: 'Input', label: 'Tickets durchsuchen' }, { type: 'Select', label: 'Projekt' }, { type: 'Select', label: 'Status' }]) {
+  assert.equal(view.find({ type: 'Select', label: 'Projekt' })?.props.labelHidden, true, 'the chosen project names the field')
+  for (const label of [FOLLOW_OFF, SHOW_FILTERS, 'Issues neu laden']) assert.ok(view.find({ type: 'IconButton', label }), label)
+  assert.equal(view.find({ type: 'Input' }), null, 'no search field until asked for')
+  assert.equal(view.find({ type: 'Select', label: 'Status' }), null, 'no status filter until asked for')
+  assert.equal(view.find({ type: 'Switch' }), null, 'following the workspace is a button in the row, not a switch below it')
+  await view.unmount()
+})
+
+test('shown, search and status keep their visible labels; hidden again, they stop narrowing the list', async () => {
+  const { view } = await mountBoard()
+  await view.press({ type: 'IconButton', label: SHOW_FILTERS })
+  for (const target of [{ type: 'Input', label: 'Tickets durchsuchen' }, { type: 'Select', label: 'Status' }]) {
     const control = view.find(target)
     assert.ok(control, target.label)
     assert.notEqual(control.props.labelHidden, true, target.label)
   }
+  await view.type({ type: 'Input', label: 'Tickets durchsuchen' }, 'gh-91')
+  await view.select({ type: 'Select', label: 'Status' }, 'in-review')
+  assert.equal(rows(view, 'PHP 8.4 Kompatibilität').length, 0)
+  await view.press({ type: 'IconButton', label: HIDE_FILTERS })
+  assert.equal(view.find({ type: 'Input' }), null)
+  assert.ok(rows(view, 'PHP 8.4 Kompatibilität').length > 0, 'a hidden filter narrows nothing')
+  await view.press({ type: 'IconButton', label: SHOW_FILTERS })
+  assert.equal(view.valueOf({ type: 'Input', label: 'Tickets durchsuchen' }), '', 'shown again, the search starts empty')
+  assert.equal(view.valueOf({ type: 'Select', label: 'Status' }), 'all')
   await view.unmount()
 })
 
@@ -464,7 +532,7 @@ test('the details draw the next step as an accent callout and the actions with i
   const next = view.find({ type: 'Callout', label: 'Weiter' })
   assert.equal(next?.props.tone, 'accent')
   assert.ok(view.find({ text: 'Rector-Lauf auswerten' }))
-  assert.deepEqual(['Workspace', 'Dokument', 'Ticket'].map(text => view.find({ type: 'Button', text })?.props.icon), ['folder', 'file-text', 'open-external'])
+  assert.deepEqual(['Zum Agenten', 'Worktree', 'Dokument', 'Ticket'].map(text => view.find({ type: 'Button', text })?.props.icon), ['agent', 'branch', 'file-text', 'open-external'])
   await view.unmount()
 })
 
@@ -500,21 +568,20 @@ const TRACKER = {
   workspaceId: 'ws-main-demo'
 }
 
-test('a chosen project lists its open tracker tickets without a local document, folded, and a row opens the workspace', async () => {
-  const { view, acts, trackerAsked } = await mountBoard(undefined, sampleBoard, [], TRACKER)
+test('a chosen project lists its open tracker tickets without a document under Als Nächstes, a row opens the form for a new worktree', async () => {
+  const { view, trackerAsked } = await mountBoard(undefined, sampleBoard, [], TRACKER)
   assert.deepEqual(trackerAsked, [], 'all projects: no network call')
   await view.select({ type: 'Select', label: 'Projekt' }, 'p-typo3-ext-demo')
   await view.settled()
   assert.deepEqual(trackerAsked, [{ projectId: 'p-typo3-ext-demo' }])
-  const section = view.find({ type: 'Collapsible', label: 'Im Tracker offen (1)' })
-  assert.ok(section, 'GH-88 has a document and is listed above already')
-  assert.notEqual(section?.props.defaultOpen, true)
-  await view.toggle({ type: 'Collapsible', label: 'Im Tracker offen (1)' })
+  assert.deepEqual(inList(view, 'Als Nächstes'), ['README überarbeiten', 'Neues Ticket aus dem Tracker'], 'GH-88 has a document and is listed already')
   const row = view.find({ type: 'ListItem', label: 'Neues Ticket aus dem Tracker' })
-  assert.match(String(row?.props.description), /^open · GH-95/)
-  await view.press({ type: 'ListItem', label: 'Neues Ticket aus dem Tracker' })
-  assert.deepEqual(acts.at(-1), { kind: 'open-workspace', workspaceId: 'ws-main-demo' })
+  assert.equal(row?.props.description, 'GH-95 · open · Im Tracker, ohne Dokument')
+  assert.equal(row?.props.icon, 'add')
   assert.ok(view.find({ text: /Nicht abgefragt: NE/ }), 'a project the query skipped is named')
+  await view.press({ type: 'ListItem', label: 'Neues Ticket aus dem Tracker' })
+  assert.ok(view.find({ type: 'Heading', text: 'Neuer Worktree' }))
+  assert.equal(view.valueOf({ type: 'Input', label: 'Name' }), 'GH-95-neues-ticket-aus-dem-tracker')
   await view.unmount()
 })
 
@@ -523,7 +590,7 @@ test('the focused workspace also loads the tracker tickets of its project', asyn
   view.post('board.focus', { projectId: 'p-typo3-ext-demo' })
   await view.settled()
   assert.deepEqual(trackerAsked, [{ projectId: 'p-typo3-ext-demo' }])
-  assert.ok(view.find({ type: 'Collapsible', label: 'Im Tracker offen (1)' }))
+  assert.ok(view.find({ type: 'ListItem', label: 'Neues Ticket aus dem Tracker' }))
   await view.unmount()
 })
 
@@ -571,7 +638,7 @@ test('a slow first answer does not replace the answer of a later reload', async 
   await loadTracker('p-typo3-ext-demo')
   failFirst(new Error('Zeitüberschreitung'))
   await view.settled()
-  assert.ok(view.find({ type: 'Collapsible', label: 'Im Tracker offen (1)' }))
+  assert.ok(view.find({ type: 'ListItem', label: 'Neues Ticket aus dem Tracker' }))
   assert.equal(view.findAll({ text: /Tracker nicht abgefragt/ }).length, 0)
   await view.unmount()
 })
@@ -583,7 +650,7 @@ test('a GitHub ticket of the own repo is listed although a document about anothe
   const { view } = await mountBoard(undefined, board, [], tracker)
   await view.select({ type: 'Select', label: 'Projekt' }, 'p-typo3-ext-demo')
   await view.settled()
-  assert.ok(view.find({ type: 'Collapsible', label: 'Im Tracker offen (1)' }))
+  assert.ok(view.find({ type: 'ListItem', label: 'Eigenes Issue 91' }))
   await view.unmount()
 })
 
@@ -591,7 +658,6 @@ test('a reload keeps the section and its button, and an empty answer still offer
   const { view, trackerAsked } = await mountBoard(undefined, sampleBoard, [], { ...TRACKER, tickets: [], failed: [] })
   await view.select({ type: 'Select', label: 'Projekt' }, 'p-typo3-ext-demo')
   await view.settled()
-  await view.toggle({ type: 'Collapsible', label: 'Im Tracker offen (0)' })
   await view.press({ type: 'IconButton', label: 'Tracker-Tickets neu laden' })
   await view.settled()
   assert.equal(trackerAsked.length, 2)
@@ -599,14 +665,78 @@ test('a reload keeps the section and its button, and an empty answer still offer
   await view.unmount()
 })
 
-test('a ticket row says that it opens the workspace, or why it cannot', async () => {
+test('a tracker ticket needs no workspace to start: its row opens the form also without one', async () => {
   const { view } = await mountBoard(undefined, sampleBoard, [], { ...TRACKER, workspaceId: null })
   await view.select({ type: 'Select', label: 'Projekt' }, 'p-typo3-ext-demo')
   await view.settled()
-  await view.toggle({ type: 'Collapsible', label: 'Im Tracker offen (1)' })
   const row = view.find({ type: 'ListItem', label: 'Neues Ticket aus dem Tracker' })
-  assert.match(String(row?.props.description), /· Kein Orca-Workspace für das Projekt$/)
-  assert.equal(row?.props.disabled, true)
+  assert.notEqual(row?.props.disabled, true)
+  await view.press({ type: 'ListItem', label: 'Neues Ticket aus dem Tracker' })
+  assert.ok(view.find({ type: 'Heading', text: 'Neuer Worktree' }))
+  await view.unmount()
+})
+
+test('an issue without a worktree offers one in its details; the form starts Claude with /i:update and runs the setup', async () => {
+  const { view, acts } = await mountBoard()
+  await view.press({ type: 'ListItem', label: 'Import aus dem Altsystem' })
+  assert.equal(view.find({ type: 'Button', text: 'Worktree anlegen' })?.props.variant, 'solid', 'the one solid action of a ticket not started')
+  await view.press({ type: 'Button', text: 'Worktree anlegen' })
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.warnings, [])
+  assert.ok(view.find({ text: 'Import aus dem Altsystem' }))
+  assert.equal(view.valueOf({ type: 'Input', label: 'Name' }), 'DEMO-420-import-aus-dem-altsystem')
+  assert.equal(view.valueOf({ type: 'Checkbox', label: 'Claude Code starten' }), true)
+  assert.equal(view.find({ type: 'Checkbox', label: 'Claude Code starten' })?.props.description, '/i:update DEMO-420')
+  assert.equal(view.valueOf({ type: 'Checkbox', label: 'Setup ausführen' }), true)
+  await view.press({ type: 'Button', text: 'Worktree anlegen' })
+  assert.deepEqual(acts.at(-1), { kind: 'create-workspace', projectId: 'p-kunde-website', key: 'DEMO-420', name: 'DEMO-420-import-aus-dem-altsystem', startAgent: true, runSetup: true, hasDocument: true })
+  assert.ok(view.find({ type: 'Select', label: 'Projekt' }), 'created: back in the list, where the board reload moves the ticket to In Arbeit')
+  await view.unmount()
+})
+
+test('the form for a tracker ticket starts /i:new; name, agent and setup can be changed', async () => {
+  const { view, acts } = await mountBoard(undefined, sampleBoard, [], TRACKER)
+  await view.select({ type: 'Select', label: 'Projekt' }, 'p-typo3-ext-demo')
+  await view.settled()
+  await view.press({ type: 'ListItem', label: 'Neues Ticket aus dem Tracker' })
+  assert.equal(view.find({ type: 'Checkbox', label: 'Claude Code starten' })?.props.description, '/i:new GH-95')
+  await view.type({ type: 'Input', label: 'Name' }, 'GH-95-anderer-name', { replace: true })
+  await view.toggle({ type: 'Checkbox', label: 'Claude Code starten' })
+  await view.toggle({ type: 'Checkbox', label: 'Setup ausführen' })
+  await view.press({ type: 'Button', text: 'Worktree anlegen' })
+  assert.deepEqual(acts.at(-1), { kind: 'create-workspace', projectId: 'p-typo3-ext-demo', key: 'GH-95', name: 'GH-95-anderer-name', startAgent: false, runSetup: false, hasDocument: false })
+  await view.unmount()
+})
+
+test('a name a branch cannot carry is marked and blocks the button; a failed creation keeps the form and says why', async () => {
+  const { view, acts } = await mountBoard({ ok: false, message: 'Branch existiert schon' })
+  await view.press({ type: 'ListItem', label: 'Import aus dem Altsystem' })
+  await view.press({ type: 'Button', text: 'Worktree anlegen' })
+  await view.type({ type: 'Input', label: 'Name' }, 'mit leerzeichen', { replace: true })
+  assert.equal(view.find({ type: 'Input', label: 'Name' })?.props.invalid, true)
+  assert.equal(view.find({ type: 'Button', text: 'Worktree anlegen' })?.props.disabled, true)
+  await view.type({ type: 'Input', label: 'Name' }, 'DEMO-420-import', { replace: true })
+  await view.press({ type: 'Button', text: 'Worktree anlegen' })
+  assert.equal(acts.length, 1)
+  assert.ok(view.find({ type: 'Callout', label: 'Branch existiert schon' }))
+  assert.ok(view.find({ type: 'Heading', text: 'Neuer Worktree' }), 'the form stays, with what was typed')
+  assert.equal(view.valueOf({ type: 'Input', label: 'Name' }), 'DEMO-420-import')
+  await view.unmount()
+})
+
+test('Abbrechen returns to the details; a ticket with a worktree offers a second one with its own name', async () => {
+  const { view } = await mountBoard()
+  await view.press({ type: 'ListItem', label: 'Import aus dem Altsystem' })
+  await view.press({ type: 'Button', text: 'Worktree anlegen' })
+  await view.press({ type: 'Button', text: 'Abbrechen' })
+  assert.ok(view.find({ type: 'Heading', text: 'Import aus dem Altsystem' }), 'back in the details')
+  await view.press({ type: 'Button', text: 'Zurück zur Liste' })
+  await view.press({ type: 'ListItem', label: 'Sitemap ohne Archivseiten' })
+  assert.equal(view.findAll({ type: 'Button', text: 'Worktree anlegen' }).length, 0)
+  assert.equal(view.find({ type: 'Button', text: 'Zweiten Worktree anlegen' })?.props.variant, 'ghost')
+  await view.press({ type: 'Button', text: 'Zweiten Worktree anlegen' })
+  assert.equal(view.valueOf({ type: 'Input', label: 'Name' }), 'DEMO-398-sitemap-ohne-archivseiten-2')
+  assert.equal(view.find({ type: 'Checkbox', label: 'Claude Code starten' })?.props.description, '/i:update DEMO-398')
   await view.unmount()
 })
 

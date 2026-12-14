@@ -1,13 +1,14 @@
 import {
-  Badge, Button, Callout, Collapsible, EmptyState, Grid, Heading, IconButton, Input, List, ListItem, Row, Select, Spinner,
-  Stack, Switch, plugin, read, set, type PanelContext
+  Button, Callout, Collapsible, EmptyState, Grid, IconButton, Input, List, ListItem, Row, Select, Spinner,
+  Stack, Text, plugin, read, set, type PanelContext
 } from 'orca'
 import type { Issue } from './board'
 import { DetailView } from './detail-view'
-import { StatusSection } from './list-view'
-import { TrackerSection } from './tracker-view'
+import { BandSection } from './list-view'
+import { CreateView } from './create-view'
+import { trackerRows } from './tracker-view'
 import {
-  ALL_PROJECTS, ALL_STATUSES, COLUMNS, DONE_DAYS, LIVE, DORMANT_DAYS, actionError, board, byUrgency, isDormant, isKnownStatus,
+  ALL_PROJECTS, ALL_STATUSES, COLUMNS, DORMANT_DAYS, actionError, bandOf, board, byUrgency, creating, filtersShown, isDormant, isKnownStatus,
   chooseProject, focusProject, followFocus, setFollowFocus, issueId, loadBoard, selectIssue, loadFocus, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
   statusLabel
 } from './model'
@@ -27,25 +28,25 @@ export function setup(ctx: PanelContext): void {
   void loadBoard().then(loadFocus).then(() => chooseProject(read(projectFilter)))
 }
 
-// Listed across all projects: a project filter must never hide that Claude is waiting somewhere.
-function WaitingSection({ waiting }: { waiting: Issue[] }) {
-  if (waiting.length === 0) return null
+// The one thing to do first, from any project: a project filter must never hide that Claude is
+// waiting somewhere. Further waiting tickets stand under "Braucht dich".
+function WaitingCallout({ issue }: { issue: Issue }) {
   return (
-    <Stack gap="xs">
-      <Heading level={2}>Wartet auf dich <Badge tone="warning">{String(waiting.length)}</Badge></Heading>
-      <List label="Wartet auf dich">
-        {waiting.map(i => (
-          <ListItem
-            key={issueId(i)}
-            icon={LIVE.waiting.icon}
-            title={i.title}
-            description={`${i.workspaceId ? 'Zum Agenten' : 'Kein Orca-Workspace gefunden'} · ${i.key} · ${i.project}`}
-            disabled={!i.workspaceId}
-            onPress={i.workspaceId ? run({ kind: 'jump-to-agent', workspaceId: i.workspaceId }) : undefined}
-          />
-        ))}
-      </List>
-    </Stack>
+    <Callout tone="warning" icon="bell" title="Claude wartet auf deine Antwort">
+      <Stack gap="sm">
+        <Text size="sm">{[issue.key, issue.title, issue.project, !issue.workspaceId && 'Kein Orca-Workspace gefunden'].filter(Boolean).join(' · ')}</Text>
+        <Row gap="sm" wrap>
+          <Button
+            size="sm"
+            variant="solid"
+            icon="next"
+            disabled={!issue.workspaceId}
+            onPress={issue.workspaceId ? run({ kind: 'jump-to-agent', workspaceId: issue.workspaceId }) : undefined}
+          >Zum Agenten</Button>
+          <Button size="sm" variant="ghost" onPress={() => selectIssue(issue)}>Details</Button>
+        </Row>
+      </Stack>
+    </Callout>
   )
 }
 
@@ -55,18 +56,28 @@ const resetFilters = () => {
   set(searchQuery, '')
 }
 
+// A hidden filter would narrow the list without showing why, so hiding the row clears it.
+const toggleFilters = () => {
+  if (read(filtersShown)) {
+    set(searchQuery, '')
+    set(statusFilter, ALL_STATUSES)
+  }
+  set(filtersShown, !read(filtersShown))
+}
+
 const open = (issue: Issue) => () => selectIssue(issue)
 
 const foldedDescription = (issue: Issue, showProject: boolean, state: string) =>
   [issue.key, state, showProject && issue.project].filter(Boolean).join(' · ')
 
-// A waiting issue stays in its group too: its row on top only jumps to the agent, this one opens the details.
-const agentActive = (i: Issue) => i.live === 'working' || i.live === 'unread'
-
-// Grouped by status; the status filter narrows it to one group, like the filters in Orca's task view.
-// Issues an agent is on stand above in their own section, so the eye finds them without reading.
-function StatusList({ visible, showProject }: { visible: Issue[]; showProject: boolean }) {
-  if (visible.length === 0) {
+// Sorted by the next step, not by status: what needs you, what runs, what has not started. The
+// status stays in each row's text and in the status filter.
+function Bands({ waiting, visible, showProject, tracker }: { waiting: Issue[]; visible: Issue[]; showProject: (issue: Issue) => boolean; tracker: ReturnType<typeof trackerRows> }) {
+  const inBand = (band: string) => visible.filter(i => i.live !== 'waiting' && bandOf(i) === band).sort(byUrgency)
+  const attention = [...waiting, ...inBand('attention')]
+  const working = inBand('working')
+  const next = inBand('next')
+  if (attention.length + working.length + next.length + tracker.rows.length === 0 && !tracker.footer) {
     return (
       <EmptyState icon="search" title="Keine Tickets gefunden" description="Keine Tickets für die gewählten Filter">
         <Button size="sm" variant="outline" onPress={resetFilters}>Filter zurücksetzen</Button>
@@ -75,19 +86,9 @@ function StatusList({ visible, showProject }: { visible: Issue[]; showProject: b
   }
   return (
     <Stack gap="md">
-      <StatusSection
-        column={{ label: 'Agent aktiv', tone: 'accent' }}
-        showProject={showProject}
-        issues={visible.filter(agentActive).sort(byUrgency)}
-      />
-      {COLUMNS.map(c => (
-        <StatusSection
-          key={c.status}
-          column={c}
-          showProject={showProject}
-          issues={visible.filter(i => i.status === c.status && !agentActive(i)).sort(byUrgency)}
-        />
-      ))}
+      <BandSection label="Braucht dich" tone="warning" issues={attention} showProject={showProject} />
+      <BandSection label="In Arbeit" tone="neutral" issues={working} showProject={showProject} />
+      <BandSection label="Als Nächstes" tone="neutral" hint="Noch ohne eigenen Worktree" issues={next} showProject={showProject} extra={tracker.rows} footer={tracker.footer} />
     </Stack>
   )
 }
@@ -101,6 +102,7 @@ export default function Panel() {
   const query = read(searchQuery)
   const selectedId = read(selectedKey)
   const follow = read(followFocus)
+  const filtersOpen = read(filtersShown)
 
   if (!data) {
     return failure
@@ -127,8 +129,11 @@ export default function Panel() {
   const shown = issues.filter(i => (!filtered || i.projectId === project) && matchesSearch(i, query))
   const matchesStatus = (i: Issue) => status === ALL_STATUSES || i.status === status
   const active = shown.filter(i => isKnownStatus(i.status) && !isDormant(i))
-  const visible = active.filter(matchesStatus)
-  const dormant = shown.filter(i => isKnownStatus(i.status) && isDormant(i) && matchesStatus(i)).sort(byUrgency)
+  const visible = shown.filter(i => isKnownStatus(i.status) && matchesStatus(i))
+  const folded = visible.filter(i => bandOf(i) === null).sort(byUrgency)
+  // Waiting tickets of every project; the most urgent one stands on top, the others lead "Braucht dich".
+  const [firstWaiting, ...waiting] = issues.filter(i => i.live === 'waiting').sort(byUrgency)
+  const showProject = (i: Issue) => !filtered || i.projectId !== project
   const unknown = status === ALL_STATUSES ? shown.filter(i => !isKnownStatus(i.status)) : []
   const count = (s: string) => active.filter(i => i.status === s).length
   const selected = issues.find(i => issueId(i) === selectedId)
@@ -140,7 +145,15 @@ export default function Panel() {
     </Callout>
   )
 
-  // Details replace the list instead of opening beside it: the sidebar has no room for two panes.
+  // The form and the details replace the list instead of opening beside it: the sidebar has no room for two panes.
+  if (read(creating)) {
+    return (
+      <Stack gap="md">
+        {notice}
+        <CreateView />
+      </Stack>
+    )
+  }
   if (selected) {
     return (
       <Stack gap="md">
@@ -154,36 +167,51 @@ export default function Panel() {
     <Stack gap="md">
       {/* A Stack, not a Toolbar: in a Toolbar arrow keys move between controls, which traps the cursor of the search field. */}
       <Stack gap="sm">
-        <Grid columns={2} gap="sm">
+        {/* One row: the chosen project names the field, the rest are icon buttons whose labels say what a press does. */}
+        <Row gap="xs" align="center">
           <Select
             label="Projekt"
+            labelHidden
             value={project}
             options={options}
             onChange={chooseProject}
           />
-          {/* A Select instead of tabs: five status tabs overflow the 220 to 320px sidebar. */}
-          <Select
-            label="Status"
-            value={status}
-            options={[
-              { value: ALL_STATUSES, label: 'Alle Status' },
-              ...COLUMNS.map(c => ({ value: c.status, label: `${c.label} (${count(c.status)})` }))
-            ]}
-            onChange={value => set(statusFilter, value)}
+          <IconButton
+            icon="link"
+            label={follow ? 'Projekt vom Workspace lösen' : 'Projekt dem Workspace folgen lassen'}
+            variant={follow ? 'outline' : 'ghost'}
+            tone={follow ? 'accent' : 'neutral'}
+            onPress={() => void setFollowFocus(!follow)}
           />
-        </Grid>
-        {/* Aligned to the end: the visible label sits above the field, the button belongs next to the field. */}
-        <Row gap="xs" align="end">
-          <Input
-            label="Tickets durchsuchen"
-            type="search"
-            placeholder="Titel, Schlüssel, Projekt"
-            value={query}
-            onChange={value => set(searchQuery, value)}
+          <IconButton
+            icon="filter"
+            label={filtersOpen ? 'Suche und Status ausblenden' : 'Suche und Status einblenden'}
+            variant={filtersOpen ? 'outline' : 'ghost'}
+            onPress={toggleFilters}
           />
           <IconButton icon="refresh" label="Issues neu laden" variant="ghost" onPress={loadBoard} />
         </Row>
-        <Switch label="Projekt folgt dem Workspace" checked={follow} onChange={on => void setFollowFocus(on)} />
+        {filtersOpen && (
+          <Grid columns={2} gap="sm">
+            <Input
+              label="Tickets durchsuchen"
+              type="search"
+              placeholder="Titel, Schlüssel, Projekt"
+              value={query}
+              onChange={value => set(searchQuery, value)}
+            />
+            {/* A Select instead of tabs: five status tabs overflow the 220 to 320px sidebar. */}
+            <Select
+              label="Status"
+              value={status}
+              options={[
+                { value: ALL_STATUSES, label: 'Alle Status' },
+                ...COLUMNS.map(c => ({ value: c.status, label: `${c.label} (${count(c.status)})` }))
+              ]}
+              onChange={value => set(statusFilter, value)}
+            />
+          </Grid>
+        )}
       </Stack>
       {data.unreadable.map(p => (
         <Callout key={p} tone="danger" icon="error" title={`${p}: Issues nicht lesbar`} />
@@ -191,11 +219,14 @@ export default function Panel() {
 
       {notice}
 
-      <WaitingSection waiting={issues.filter(i => i.live === 'waiting').sort(byUrgency)} />
+      {firstWaiting && <WaitingCallout issue={firstWaiting} />}
 
-      <StatusList visible={visible} showProject={!filtered} />
-
-      {filtered && status === ALL_STATUSES && <TrackerSection projectId={project} issues={issues} query={query} />}
+      <Bands
+        waiting={waiting}
+        visible={visible}
+        showProject={showProject}
+        tracker={filtered && status === ALL_STATUSES ? trackerRows(project, issues, query) : { rows: [], footer: null }}
+      />
 
       {unknown.length > 0 && (
         <Collapsible title={`Status prüfen (${unknown.length})`} description="Status, den das Board nicht kennt">
@@ -205,10 +236,10 @@ export default function Panel() {
         </Collapsible>
       )}
 
-      {dormant.length > 0 && (
-        <Collapsible title={`Ruhend (${dormant.length})`} description={`Ohne Änderung seit ${DORMANT_DAYS} Tagen, erledigt seit ${DONE_DAYS} Tagen`}>
-          <List label="Ruhende Dokumente">
-            {dormant.map(i => <ListItem key={issueId(i)} title={i.title} description={foldedDescription(i, !filtered, statusLabel(i.status))} onPress={open(i)} />)}
+      {folded.length > 0 && (
+        <Collapsible title={`Erledigt und ruhend (${folded.length})`} description={`Erledigt, oder ohne Änderung seit ${DORMANT_DAYS} Tagen`}>
+          <List label="Erledigte und ruhende Dokumente">
+            {folded.map(i => <ListItem key={issueId(i)} title={i.title} description={foldedDescription(i, !filtered, statusLabel(i.status))} onPress={open(i)} />)}
           </List>
         </Collapsible>
       )}

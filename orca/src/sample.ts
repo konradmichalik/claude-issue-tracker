@@ -62,6 +62,7 @@ const withDefaults = (issue: SampleIssue): Issue => ({
   comment: null,
   merged: false,
   workspaceId: `ws-${issue.key}`,
+  hasWorktree: !!issue.branch,
   documentWorkspaceId: `ws-main-${issue.project}`,
   documentPath: `.issues/${issue.key}.md`,
   projectId: `p-${issue.project}`,
