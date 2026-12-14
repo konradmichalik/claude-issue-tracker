@@ -9,7 +9,7 @@ import { CreateView } from './create-view'
 import { trackerRows } from './tracker-view'
 import {
   ALL_PROJECTS, ALL_STATUSES, COLUMNS, DORMANT_DAYS, actionError, bandOf, board, byUrgency, creating, filtersShown, isDormant, isKnownStatus,
-  chooseProject, focusProject, followFocus, setFollowFocus, issueId, loadBoard, selectIssue, loadFocus, loadError, matchesSearch, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
+  chooseProject, focusProject, followFocus, setFollowFocus, issueId, loadBoard, selectIssue, loadFocus, loadError, matchesSearch, nextExpanded, projectFilter, projectOptions, run, searchQuery, selectedKey, statusFilter,
   statusLabel
 } from './model'
 
@@ -88,7 +88,17 @@ function Bands({ waiting, visible, showProject, tracker }: { waiting: Issue[]; v
     <Stack gap="md">
       <BandSection label="Braucht dich" tone="warning" issues={attention} showProject={showProject} />
       <BandSection label="In Arbeit" tone="neutral" issues={working} showProject={showProject} />
-      <BandSection label="Als Nächstes" tone="neutral" hint="Noch ohne eigenen Worktree" issues={next} showProject={showProject} extra={tracker.rows} footer={tracker.footer} />
+      <BandSection
+        label="Als Nächstes"
+        tone="neutral"
+        hint="Noch ohne Worktree. Ein Klick führt zum Anlegen."
+        issues={next}
+        showProject={showProject}
+        extra={tracker.rows}
+        footer={tracker.footer}
+        idleIcon="add"
+        fold={{ expanded: read(nextExpanded), toggle: () => set(nextExpanded, !read(nextExpanded)) }}
+      />
     </Stack>
   )
 }
