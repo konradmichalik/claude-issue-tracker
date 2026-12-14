@@ -104,6 +104,31 @@ test('the list has three bands: what needs you, what runs, what comes next', asy
   await view.unmount()
 })
 
+test('Als Nächstes says what a press does for a row without a worktree', async () => {
+  const { view } = await mountBoard()
+  assert.ok(view.find({ type: 'Text', text: 'Noch ohne Worktree. Ein Klick führt zum Anlegen.' }))
+  await view.unmount()
+})
+
+test('Als Nächstes shows five rows and folds the rest behind a button', async () => {
+  const readme = sampleBoard.issues.find(i => i.title === 'README überarbeiten')!
+  const extra = [1, 2, 3, 4, 5].map(n => ({ ...readme, key: `DEMO-9${n}`, title: `Zusatz ${n}` }))
+  const { view } = await mountBoard(undefined, { ...sampleBoard, issues: [...sampleBoard.issues, ...extra] })
+  assert.equal(inList(view, 'Als Nächstes').length, 5)
+  assert.ok(view.find({ type: 'Badge', text: '8' }), 'the count still names every row')
+  await view.press({ type: 'Button', text: '3 weitere zeigen' })
+  assert.equal(inList(view, 'Als Nächstes').length, 8)
+  await view.press({ type: 'Button', text: 'Weniger zeigen' })
+  assert.equal(inList(view, 'Als Nächstes').length, 5)
+  await view.unmount()
+})
+
+test('Als Nächstes without more than five rows has no fold button', async () => {
+  const { view } = await mountBoard()
+  assert.equal(view.find({ type: 'Button', text: /weitere zeigen/ }), null)
+  await view.unmount()
+})
+
 test('a second waiting ticket stands under Braucht dich, also from another project than the chosen one', async () => {
   const board = { ...sampleBoard, issues: sampleBoard.issues.map(i => (i.key === 'DEMO-420' ? { ...i, live: 'waiting' as const, updated: '2000-01-01' } : i)) }
   const { view } = await mountBoard(undefined, board)
@@ -471,10 +496,10 @@ test('a branch without a worktree of its own is named, but not as the worktree',
   await view.unmount()
 })
 
-test('a row carries an icon only for an agent state or a worktree; only Braucht dich counts in the warning tone', async () => {
+test('a row carries an icon for an agent state or a worktree, a plus when it has neither; only Braucht dich counts in the warning tone', async () => {
   const { view } = await mountBoard()
   const iconOf = (title: string) => view.find({ type: 'ListItem', label: title })?.props.icon
-  for (const title of ['Import aus dem Altsystem', 'Cache-Schicht vereinfachen', 'README überarbeiten']) assert.equal(iconOf(title), undefined, title)
+  for (const title of ['Import aus dem Altsystem', 'Cache-Schicht vereinfachen', 'README überarbeiten']) assert.equal(iconOf(title), 'add', title)
   assert.equal(iconOf('PHP 8.4 Kompatibilität'), 'agent')
   assert.equal(iconOf('Cache-Tags für die News-Liste'), 'info')
   assert.equal(iconOf('Sitemap ohne Archivseiten'), 'branch')
